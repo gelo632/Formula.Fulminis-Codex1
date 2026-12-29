@@ -1,0 +1,1829 @@
+FLINT WORK ORDERS - flint_tasks.txt
+For the Flint agent in OpenCode. Read section 0 first, then only the group you are working on.
+
+=== SECTION 0: HOW TO USE THIS FILE ===
+
+0.1 Purpose
+instructions.txt defines the game (E items) and the working method (C items). This file turns them
+into 90 ordered work orders, F-001 to F-090. Each order lists the E and C items it serves.
+The game MUST be 3D. A flat or vector-drawn race scene does not satisfy the blueprint.
+Ray tracing is added here at the user's request; instructions.txt does not list it.
+
+0.2 Project state reported by Flint on 28 Dec 2026 (verify before relying on it)
+- tools/build.sh packs assets with aapt2 -A.
+- Assets live under app/src/main/assets/.
+- Status is kept in docs/TRACKER.md.
+- Renderers use vector drawing; the APK is about 95 KB; texture items are Not Started.
+- No image tooling was found in the Termux environment.
+
+0.3 Reference device
+Xiaomi Pad 6: Snapdragon 870, Adreno 650, 2880x1800, up to 144 Hz. The GPU supports OpenGL ES 3.2
+and Vulkan 1.1 and has no ray-tracing hardware. Confirm the user's actual device and record it.
+
+0.4 Rules
+1. Work on one order at a time, in number order unless a stated dependency requires otherwise.
+2. Inspect before writing. Reuse existing code and port it instead of rewriting it.
+3. Keep the project's current language. Ask before adding an engine or a library.
+4. Ask before deleting files or data, reducing a requirement or using a signing key.
+5. Never claim a build, test, measurement or visual result that did not happen.
+6. Nothing is Verified without evidence from the device.
+7. When something cannot be confirmed, write "Insufficient data to verify" and name what is needed.
+8. Keep the app buildable after every order and commit after each one.
+9. Numbers in this file are starting targets, not measurements.
+10. Where this file and instructions.txt disagree, stop and ask the user.
+
+0.5 Reading this file without filling the context window
+Find groups:   grep -n "^=== GROUP" flint_tasks.txt
+Find an order: grep -n "^\[F-037\]" flint_tasks.txt
+Read only the lines between that match and the next one.
+
+0.6 Report after every order
+Order ID; files changed; what was built; how to run it; what was checked and the result;
+what was not checked; next order.
+
+0.7 Fields in each order
+Refs: blueprint and method items served.    Goal: the result wanted.
+Steps: the work, in sequence.               Test: how to check it.
+Done when: the acceptance statement.        Watch out: a known trap.
+Fallback: the honest alternative when blocked. A fallback never turns a requirement into Verified.
+
+0.8 Group index
+GROUP 01  F-001 to F-006  AUDIT AND GROUNDWORK
+GROUP 02  F-007 to F-016  3D CORE
+GROUP 03  F-017 to F-025  TEXTURES AND MATERIALS
+GROUP 04  F-026 to F-035  LIGHTING
+GROUP 05  F-036 to F-044  ATMOSPHERE, VOLUMETRICS AND WEATHER
+GROUP 06  F-045 to F-052  RAY TRACING
+GROUP 07  F-053 to F-060  POST-PROCESSING AND IMAGE QUALITY
+GROUP 08  F-061 to F-070  PHYSICS, DAMAGE AND RACE SYSTEMS
+GROUP 09  F-071 to F-075  PRESENTATION AND CAMERAS
+GROUP 10  F-076 to F-078  AUDIO
+GROUP 11  F-079 to F-083  UI AND CONTROLS
+GROUP 12  F-084 to F-090  PERFORMANCE, QUALITY AND RELEASE
+
+=== GROUP 01: AUDIT AND GROUNDWORK (F-001 to F-006) ===
+Establish what exists, lay the 3D foundation and create a way to observe results from Termux. Without the report channel in F-004, no visual work can be checked by the agent.
+Group gate: A 3D test scene runs on the tablet, writes a log the agent can read, and the simulation runs without the renderer.
+
+[F-001] Audit the project and report the facts
+Refs: C-031, C-032, C-039
+Goal: Produce a factual inventory before changing any code.
+Steps:
+  1. List every source, asset, shader and script file with a one-line purpose taken from reading it.
+  2. Identify the renderer: which classes draw the race, which Android API they use and which thread they run on.
+  3. Map the simulation: where physics, laps, AI and input live and how often each updates.
+  4. Run tools/build.sh unchanged and record the full output, warnings and APK size.
+  5. Compare docs/TRACKER.md with the code, correct statuses that lack evidence and list E items the current renderer cannot meet.
+Test: Open three random claims from the report and confirm each against the named file and line.
+Done when: The report names real paths and the user has read it before any rewrite starts.
+Watch out: Do not trust earlier summaries, including section 0.2 of this file. Read the files.
+Fallback: If a file cannot be read, name it and ask for access. Do not infer its contents.
+
+[F-002] Move the race scene to OpenGL ES 3
+Refs: E-002, E-010, E-018, C-055
+Goal: Replace flat vector drawing of the world with real 3D using android.opengl, which is built into Android and needs no new dependency.
+Steps:
+  1. Add a GLSurfaceView with setEGLContextClientVersion(3) and declare glEsVersion 0x00030000 in a uses-feature element.
+  2. Draw a lit cube and then a ground grid with a perspective camera; install and confirm on the tablet before porting anything.
+  3. Keep the existing vector code for HUD, minimap and menus, drawn by a normal View layered above the GL surface.
+  4. Port the race scene in pieces behind a debug switch so the old view stays usable until 3D reaches parity.
+  5. After parity is confirmed, ask the user, then delete the old world renderer so two renderers are not maintained.
+Test: Log GL_VERSION, GL_RENDERER and the extension list at startup and attach them to the report.
+Done when: A 3D test scene runs on the tablet with the HUD visible on top of it.
+Watch out: GL calls are legal only on the GL thread. Send changes from the UI thread with queueEvent or a shared snapshot.
+Fallback: If a GLES 3 context cannot be created, log the error and keep the old renderer. Do not fake 3D.
+
+[F-003] Keep the build reproducible
+Refs: C-046, C-047, C-066
+Goal: One command turns a clean checkout into a signed APK.
+Steps:
+  1. Read tools/build.sh and document each stage: resources, Java compile, dex, packaging, alignment and signing.
+  2. Stop at the first failed stage and print the failing command with its output.
+  3. Add shader, mesh and texture folders without changing how existing assets are packed by aapt2 -A.
+  4. Add a debug flag that switches test menus and overlays off in release builds.
+  5. Print the APK size and SHA-256 at the end of every successful build.
+Test: Break one source file on purpose, confirm a non-zero exit, restore it and build twice.
+Done when: Two clean builds succeed and failures are reported at the correct stage.
+Watch out: Align before signing; editing an APK after apksigner signs it breaks the signature. Never commit a keystore password.
+Fallback: If a build tool is missing, name the likely Termux package and ask before installing it.
+
+[F-004] Create a report channel the agent can read
+Refs: C-041, C-048, C-065
+Goal: Let the agent see what happens on the device, because it cannot watch the screen.
+Steps:
+  1. Write a size-limited log from the app: startup, GL details, errors, frame statistics and uncaught exceptions.
+  2. Add a debug button that saves the current frame as PNG: glReadPixels, flip the rows, build a Bitmap and save it.
+  3. Store logs and captures through MediaStore in a named folder under Download or Pictures.
+  4. Include build identifier, preset, resolution scale and benchmark seed in every file header.
+  5. Document how the user triggers a capture and exactly where the files appear.
+Test: Run the app once, press capture, then open the log and image from Termux.
+Done when: The agent describes only what the log and screenshot actually show.
+Watch out: Termux cannot read another app's logcat without adb or root. If it cannot open the files, ask the user to attach them.
+Fallback: If MediaStore writing fails, save to the app's external files folder and ask the user to copy the files.
+
+[F-005] Add frame timing, an overlay and a benchmark
+Refs: E-022, C-013, C-074
+Goal: Make performance measurable from the first 3D frame.
+Steps:
+  1. Record simulation, render submission and total frame time in ring buffers allocated once.
+  2. Add GPU time through the EXT_disjoint_timer_query extension where the driver exposes it.
+  3. Show average, 95th and 99th percentile and count of frames over 16.67 ms in a debug overlay.
+  4. Add a scripted 60-second benchmark with fixed seed, camera path and weather.
+  5. Write benchmark results to the report channel with the build identifier and preset.
+Test: Run the benchmark twice without changes and compare the two result files.
+Done when: Two runs give comparable numbers and the spread between them is noted.
+Watch out: Average FPS hides stutter. Report percentiles and never quote a number that was not read from a run.
+Fallback: If GPU timer queries are absent, report CPU and total time and state that GPU time is unavailable.
+
+[F-006] Separate simulation from drawing
+Refs: C-021, C-023, E-025
+Goal: Race logic must run without any rendering or Android UI class.
+Steps:
+  1. Move vehicle, race rules, weather and AI into classes with no graphics imports.
+  2. Step them at a fixed 1/120 s with an accumulator and clamp large gaps after a pause.
+  3. Publish a double-buffered snapshot that the renderer interpolates between steps.
+  4. Send one-off happenings such as collision, lap or flag as typed events.
+  5. Add a headless runner that executes a race for a set number of steps from the command line.
+Test: Run the headless race twice with the same seed and compare final positions and times.
+Done when: Both runs match and the renderer reads only snapshots and events.
+Watch out: Do not allocate objects in the step loop. Reuse arrays and vectors.
+Fallback: Move one system at a time and keep the old path until the new one passes the same test.
+
+=== GROUP 02: 3D CORE (F-007 to F-016) ===
+Geometry, shaders, cameras and scene organisation. Every mesh is original and is generated or authored for this project.
+Group gate: One full lap in 3D with cockpit and chase views, three car designs and structures, inside the draw-call target.
+
+[F-007] Survive the Android graphics lifecycle
+Refs: C-005, C-016, C-089
+Goal: Pause, rotation, split screen and context loss never break the scene.
+Steps:
+  1. Create every GL object in onSurfaceCreated from data held in CPU memory or assets.
+  2. Call the GLSurfaceView onPause and onResume from the Activity callbacks.
+  3. Register every texture, buffer, program, sampler and framebuffer in one place that can rebuild them all.
+  4. Pause simulation and audio when focus is lost and resume only through the pause menu.
+  5. Log each lifecycle callback with the surface size so faults can be traced.
+Test: Perform twenty background and foreground cycles, then rotate and open split screen.
+Done when: The scene returns intact and the registry count does not grow.
+Watch out: setPreserveEGLContextOnPause reduces reloads but does not guarantee the context survives.
+Fallback: If context loss cannot be triggered, force a full rebuild from a debug button and test that path.
+
+[F-008] Build the shader system
+Refs: C-018, C-032
+Goal: Load, compile and link GLSL ES 3.00 shaders from assets with readable errors.
+Steps:
+  1. Store shaders in assets/shaders with shared include snippets joined at load time.
+  2. Check compile and link status and write the info log, file name and variant to the report log.
+  3. Cache uniform locations once after linking and use uniform buffers for per-frame and light data.
+  4. Define variants with preprocessor lines and list every variant in one table.
+  5. Compile and warm all needed variants during the loading screen.
+Test: Introduce a syntax error, run, and confirm the log names the file and line.
+Done when: A shader fault shows a message and log entry, not a silent black screen.
+Watch out: The #version 300 es line must be first, and fragment shaders need a default float precision.
+Fallback: If one variant fails on the device, log it and use the simplest variant while fixing the cause.
+
+[F-009] Define a mesh format, loader and generators
+Refs: C-025, C-078, E-001
+Goal: One compact binary format serves every 3D object.
+Steps:
+  1. Interleave position, normal, tangent, texture UV, lightmap UV and vertex colour.
+  2. Pack normals and tangents as GL_INT_2_10_10_10_REV or normalised bytes.
+  3. Write a header with magic value, version, counts, index size and bounding box.
+  4. Validate header and sizes before upload and reject damaged files with a log entry.
+  5. Write generators in plain Java that run in Termux and emit these files into assets.
+Test: Write a mesh, read it back and compare counts, bounds and a checksum.
+Done when: Round trip is exact and a truncated file is rejected without a crash.
+Watch out: 16-bit indices address at most 65,536 vertices. Split the mesh or use 32-bit indices.
+Fallback: If packed normals render wrongly, switch to floats to confirm the cause, then pack again.
+
+[F-010] Build the 3D camera rig
+Refs: E-036, E-037, E-081
+Goal: One camera system with interchangeable behaviours.
+Steps:
+  1. Implement chase near, chase far, cockpit, nose, T-cam and broadcast using android.opengl.Matrix.
+  2. Smooth position and target with frame-rate independent damping: blend = 1 - exp(-k*dt).
+  3. Widen the field of view slightly with speed and keep the horizon stable.
+  4. Apply shake from surface and impact values, scaled by a slider that reaches zero.
+  5. Keep cameras out of walls with a ray test against barrier collision geometry.
+Test: Drive one lap in each view and deliberately scrape a wall in each.
+Done when: No view clips through geometry and shake at zero is completely still.
+Watch out: Keep the near plane as large as each view permits; a tiny near plane wastes depth precision.
+Fallback: If wall tests cost too much, limit camera distance per track segment from data.
+
+[F-011] Generate the track mesh from one spline
+Refs: E-027, E-063, E-070
+Goal: Road, kerbs, run-off and rules all come from one data file.
+Steps:
+  1. Define control points with width, bank, elevation, surface type and sector; interpolate with Catmull-Rom.
+  2. Extrude road, kerbs, painted lines, grass, gravel and pit lane with UVs measured in metres.
+  3. Split output into chunks of roughly 50 to 100 m for culling and ordering.
+  4. Derive racing line, checkpoints, grid slots, limit polygons and minimap from the same points.
+  5. Keep the circuit original with a long straight, hairpin, fast sweepers and chicane.
+Test: Show chunk bounds in a debug view and drive a full lap watching the joins.
+Done when: No gaps, seams or height steps, and all derived data matches the visible road.
+Watch out: Never keep separate hand-edited copies for physics and graphics; they drift apart.
+Fallback: If extrusion folds over at a tight corner, adjust width or control points and log the location.
+
+[F-012] Build three original car bodies
+Refs: E-018, E-051, E-104
+Goal: Three distinct open-wheel designs as real 3D meshes.
+Steps:
+  1. Define nose, monocoque, sidepods, engine cover, floor and wings as cross-sections lofted along the car axis.
+  2. Make every damageable part a separate mesh with its own pivot and health identifier.
+  3. Generate three detail levels from the same profile data.
+  4. Starting targets: player 60,000 triangles, opponent 20,000, distant 4,000.
+  5. Keep dimensions in metres and matched to the collision boxes used by physics.
+Test: View all three side by side from the chase camera and hide each part in turn.
+Done when: Designs are distinguishable, parts hide independently and triangle counts are logged.
+Watch out: Use no real team shapes, logos or names. Record the licence of any model the user supplies.
+Fallback: Finish one good design first and keep E-051 In Progress until all three exist.
+
+[F-013] Model wheels, suspension and brakes
+Refs: E-058, E-059, E-060
+Goal: Running gear that moves with physics values.
+Steps:
+  1. Model tyre, rim, brake disc, caliper, upright, wishbones and pushrods.
+  2. Spin tyre and disc from wheel angular speed and steer the front uprights.
+  3. Move arms, rockers and wheels with suspension compression from the snapshot.
+  4. Drive disc glow from a brake temperature that rises with braking energy and cools with airflow.
+  5. Show tyre compound with coloured sidewall bands plus a letter.
+Test: Inspect a kerb strike in slow motion and brake hard at night.
+Done when: Arms stay attached to uprights and disc glow rises and fades with braking.
+Watch out: Spoked rims can appear to turn backwards at speed; swap to a blurred rim above a threshold.
+Fallback: If the full linkage is too costly, keep it on the player car and record the opponent simplification.
+
+[F-014] Build the cockpit and steering wheel
+Refs: E-038, E-055, E-056
+Goal: A first-person view with working controls on show.
+Steps:
+  1. Model tub edges, protective hoop, wheel, display, switches, mirrors, belts, arms and gloves.
+  2. Rotate the wheel and hands from processed steering input over a believable lock range.
+  3. Draw speed, gear, shift lights and alerts into a small texture updated only when values change.
+  4. Animate gear paddles on shifts.
+  5. Draw the cockpit with a near plane or depth treatment that prevents clipping.
+Test: Sweep from full left to full right lock and look for hand separation or clipping.
+Done when: The wheel matches input, the display matches the HUD and the road ahead stays visible.
+Watch out: Check that the protective hoop does not hide braking markers at the main braking zones.
+Fallback: If the display texture is costly, update it ten times per second.
+
+[F-015] Build barriers, stands, garages and paddock
+Refs: E-083, E-084, E-085, E-086
+Goal: Surround the circuit with modular 3D structures.
+Steps:
+  1. Build modules for barrier, tyre wall, fence, grandstand bay, garage, gantry, transporter and hospitality unit.
+  2. Place modules from a data file referencing track distance and side offset.
+  3. Number garages to match the pit boxes used by race logic.
+  4. Give each module at least two detail levels and a simple collision shape where reachable.
+  5. Share materials so whole rows draw together.
+Test: Fly a free camera around the lap and through the paddock.
+Done when: No floating objects or visible missing faces from any reachable viewpoint.
+Watch out: Keep braking markers, marshal posts and corner apexes unobstructed.
+Fallback: If over budget, reduce distant detail before removing any required structure.
+
+[F-016] Add instancing, levels of detail and culling
+Refs: E-001, E-018, E-019
+Goal: Keep draw calls and triangle counts under control.
+Steps:
+  1. Draw repeated props with glDrawElementsInstanced and per-instance transform, tint and variation.
+  2. Cull chunks and instances against the view frustum using preallocated arrays.
+  3. Choose detail level by projected size, with hysteresis or a dithered crossfade.
+  4. Precompute visibility per track segment so areas hidden by stands or garages are skipped.
+  5. Show draw calls, triangles and culled objects in the overlay; starting target under 300 draw calls.
+Test: Toggle each technique and record counts and frame time at three fixed viewpoints.
+Done when: Counts fall measurably and nothing pops or disappears incorrectly.
+Watch out: Mirrors, replay cameras and photo mode need their own visibility results.
+Fallback: Ship frustum culling first and keep E-019 In Progress until occlusion culling works.
+
+=== GROUP 03: TEXTURES AND MATERIALS (F-017 to F-025) ===
+All textures are original and produced by a pipeline that works on the tablet without desktop art software.
+Group gate: Road, cars and structures are textured with compressed PBR maps and the asset manifest is complete.
+
+[F-017] Write the texture generator
+Refs: E-002, C-025
+Goal: Create textures with code that runs in Termux.
+Steps:
+  1. Write a plain Java tool producing noise, gradients, stripes, shapes and simple glyphs into pixel arrays.
+  2. Write PNG files using only java.util.zip Deflater and CRC32, so no AWT or Android Canvas is needed.
+  3. Derive colour, normal and occlusion-roughness-metallic maps from one height and mask description.
+  4. Make output repeatable from a seed and record the parameters.
+  5. Add every output to an asset manifest with author, method and use.
+Test: Run the generator twice and compare file hashes, then open the images in the gallery.
+Done when: Identical hashes and visually correct images with seamless tiling where required.
+Watch out: PNG files are source inputs for compression, not the final GPU format.
+Fallback: If a generated pattern looks poor, ask the user for source art and record its licence.
+
+[F-018] Set up the ASTC compression pipeline
+Refs: E-021, C-017
+Goal: Ship compressed textures with mipmaps.
+Steps:
+  1. Look for an ASTC encoder in the Termux repositories; if none exists, ask before building Arm's astc-encoder with clang and confirm its licence.
+  2. Compress colour maps as sRGB and data maps as linear; use 4x4 blocks for normals and UI and up to 8x8 for distant scenery.
+  3. Generate every mip level and store one .astc file per level or a container holding all levels.
+  4. Parse and validate the header, then upload with glCompressedTexImage2D after checking extension support.
+  5. Make the build fail when an uncompressed world texture is present.
+Test: Produce a report of texture name, block size, dimensions and bytes, and view each in game.
+Done when: No uncompressed world texture ships and no objectionable block artefacts are seen.
+Watch out: If no encoder can be obtained, mark E-021 Blocked. Raw PNG uploads do not satisfy it.
+Fallback: Without an encoder, report Blocked and ask for .astc files or permission to build one.
+
+[F-019] Implement the PBR material system
+Refs: E-002, C-019
+Goal: One lighting model for every surface.
+Steps:
+  1. Use metallic-roughness inputs: base colour, tangent-space normal and packed occlusion-roughness-metallic.
+  2. Implement GGX distribution, Smith visibility and Schlick Fresnel; F0 is 0.04 for non-metals and base colour for metals.
+  3. Use sRGB texture formats for colour, light in linear space and encode once at output.
+  4. Store material constants in a data file, not inside shader source.
+  5. Add debug views for each input channel.
+Test: Render a row of spheres from rough to smooth and non-metal to metal under day light.
+Done when: Highlights tighten with smoothness and metals reflect their base colour.
+Watch out: Applying gamma twice washes out or darkens everything. Check a mid-grey reference.
+Fallback: If shading looks wrong, test one material with constant values before checking textures.
+
+[F-020] Create the road surface materials
+Refs: E-002, E-075
+Goal: Convincing asphalt at speed.
+Steps:
+  1. Make a tiling base with aggregate detail plus matching normal and roughness maps.
+  2. Add a large-scale variation layer to hide repetition along straights.
+  3. Paint rubbered line, braking marks, grid boxes and lines using track distance and offset.
+  4. Apply anisotropic filtering where the extension is exposed.
+  5. Expose wetness and rubber parameters for use by the weather system.
+Test: Drive the longest straight in cockpit view and capture frames at several speeds.
+Done when: No obvious tiling pattern or sparkle is visible.
+Watch out: Strong fine contrast shimmers in motion. Soften it and rely on mipmaps.
+Fallback: If shimmer persists, lower distant normal strength and show before and after captures.
+
+[F-021] Create kerb, gravel, grass and concrete materials
+Refs: E-002, E-046
+Goal: Surfaces that look distinct and match physics.
+Steps:
+  1. Build a material set for each surface with its own roughness and normal strength.
+  2. Give kerbs raised geometry matching the height the suspension feels.
+  3. Blend grass and gravel borders with a mask so edges are not straight texture cuts.
+  4. Add instanced grass clumps near cameras on High and Ultra only.
+  5. Tag each material with the surface identifier used by grip, audio and particles.
+Test: Drive over every surface and compare sight, sound and grip in the overlay.
+Done when: Visible surface and physics surface agree at every boundary.
+Watch out: A visual edge offset from the physics edge makes penalties look wrong.
+Fallback: If blend masks cost too much, use separate meshes with matching physics edges.
+
+[F-022] Add liveries, numbers and paint finishes
+Refs: E-052, E-053, E-054
+Goal: Customisation without duplicating textures.
+Steps:
+  1. Unwrap the car once and paint a mask whose channels mark primary, secondary and accent areas.
+  2. Colour areas through uniforms and provide several mask patterns.
+  3. Draw numbers 1 to 99 from a glyph atlas on nose and sidepods with a contrast outline.
+  4. Define gloss, matte, metallic, satin and pearlescent as material parameter sets.
+  5. Save several livery slots and prevent AI cars copying the player's number.
+Test: Change each option, restart the app and view the car in selection, race and replay.
+Done when: Choices persist and look identical in every view.
+Watch out: Keep cars identifiable for colour-blind players; do not rely on colour alone.
+Fallback: Offer solid zone colours first and keep E-052 In Progress until patterns work.
+
+[F-023] Add clear coat to car paint
+Refs: E-003
+Goal: A second glossy layer above the base paint.
+Steps:
+  1. Add coat strength and coat roughness to the paint material.
+  2. Add a second specular lobe with F0 0.04 and sample probes using the coat roughness.
+  3. Reduce the base layer by the energy the coat reflects.
+  4. Lower coat quality on distant opponents.
+  5. Reduce gloss where dirt or damage masks apply.
+Test: Capture gloss and matte cars side by side at the same angle and light.
+Done when: Gloss shows a separate sharp highlight over the base and matte does not.
+Watch out: A coat that does not attenuate the base makes paint brighter than its incoming light.
+Fallback: If too costly, keep coat on the player car only and get the user's approval for that limit.
+
+[F-024] Make original sponsors and signage
+Refs: C-025, E-086
+Goal: Advertising and trackside text owned by the project.
+Steps:
+  1. Invent brand names and simple marks and keep the list in the repository.
+  2. Generate them into one atlas and map boards by UV region.
+  3. Add braking distance boards, corner numbers, sector signs and pit signs.
+  4. Size and contrast text so it reads from the cockpit.
+  5. Reuse the atlas for garage boards and podium backdrop.
+Test: Review the atlas image and drive past each board type.
+Done when: No resemblance to a real brand is apparent and distance boards are readable.
+Watch out: Real company names and logos are not allowed by the content rules.
+Fallback: Use plain text boards until the atlas is ready.
+
+[F-025] Add decals for marks and damage
+Refs: E-046, E-060, E-069
+Goal: Dynamic marks without unbounded geometry.
+Steps:
+  1. Build skid marks as ribbons in a fixed ring buffer updated with glBufferSubData.
+  2. Apply scratch and dirt masks to car materials according to part health.
+  3. Project oil, gravel and debris marks near incidents from a capped pool.
+  4. Fade by age and clear on restart.
+  5. Reduce mark strength on wet track.
+Test: Run a long race with repeated lock-ups and watch the decal counter.
+Done when: The counter never exceeds its cap and memory stays flat.
+Watch out: Offset decals from the surface or use polygon offset to prevent z-fighting.
+Fallback: If ribbons flicker, raise them slightly along the surface normal.
+
+=== GROUP 04: LIGHTING (F-026 to F-035) ===
+Build lighting in the order given. Each feature gets its own toggle so its cost can be measured alone.
+Group gate: Day, sunset and night run with shadows and environment lighting inside the frame budget, with a recorded cost per feature.
+
+[F-026] Light in HDR and tone map once
+Refs: C-016, E-004, E-005
+Goal: A linear high dynamic range pipeline.
+Steps:
+  1. Render to R11F_G11F_B10F, or RGBA16F when alpha is needed, after confirming the format is colour-renderable.
+  2. Apply an exposure value per environment with gentle adaptation when entering garages.
+  3. Tone map with a fitted ACES curve such as x(2.51x+0.03)/(x(2.43x+0.59)+0.14), then convert to sRGB.
+  4. Provide an 8-bit fallback path for unsupported formats.
+  5. Add a debug view showing values above 1.0 before tone mapping.
+Test: Capture a bright sky and a dark garage in the same frame.
+Done when: Both keep detail and the fallback path also renders correctly.
+Watch out: At full resolution RGBA16F uses twice the bandwidth of R11F_G11F_B10F.
+Fallback: If float targets are unsupported, use the 8-bit path and state which effects change.
+
+[F-027] Add cascaded sun shadow maps
+Refs: E-010, C-011
+Goal: Stable sun shadows from the car to the far trackside.
+Steps:
+  1. Split the view range into up to three cascades using a blend of logarithmic and uniform distances.
+  2. Render depth into a texture array using only shadow casters and simplified meshes.
+  3. Snap each cascade to whole texels to stop edges crawling.
+  4. Blend across cascade borders and tune depth and normal bias per cascade.
+  5. Starting sizes: 2048 near and 1024 for the rest, reduced by preset.
+Test: Show a cascade colour view and drive a lap at dawn-like low sun.
+Done when: No distracting seams, acne or detached tyre shadows.
+Watch out: Too little bias causes acne; too much makes objects float above their shadows.
+Fallback: If three cascades exceed budget, use two and record the shadow range.
+
+[F-028] Filter soft shadows
+Refs: E-008
+Goal: Smooth penumbrae at an acceptable cost.
+Steps:
+  1. Use sampler2DArrayShadow with linear filtering for hardware depth comparison.
+  2. Add a small Vogel or Poisson disk of taps, rotated per pixel.
+  3. Offer 4, 8 and 16 taps by preset.
+  4. Scale filter radius per cascade so softness is consistent in world units.
+  5. Try blocker-distance penumbra width on Ultra only and keep it only if it fits the budget.
+Test: Capture the same close-up at each tap level and record GPU time.
+Done when: Edges are stable in motion and each level's cost is known.
+Watch out: Rotated sampling needs temporal filtering or it reads as noise.
+Fallback: If noise shows without temporal filtering, use a fixed pattern with fewer taps.
+
+[F-029] Add contact shadows
+Refs: E-009, E-015
+Goal: Ground cars and objects firmly on the surface.
+Steps:
+  1. March a short screen-space ray from each pixel toward the sun against the depth buffer.
+  2. Limit ray length to well under a metre with 8 to 16 steps and a thickness test.
+  3. On low presets draw a soft textured patch under each tyre and floor instead.
+  4. Fade both as a wheel leaves the ground.
+  5. Make detached parts carry their own patch.
+Test: Compare on and off in low sun and during a jump over a kerb.
+Done when: Cars stop appearing to float and no shadow stays behind in the air case.
+Watch out: Screen-space rays miss anything off screen; shadow maps remain the primary shadow.
+Fallback: If screen-space marching is unstable, use soft patches on every preset until it is fixed.
+
+[F-030] Create the sky and environment lighting
+Refs: E-048, E-088
+Goal: A sky that also lights the scene.
+Steps:
+  1. Generate a procedural sky gradient with sun or moon disc for each time of day.
+  2. Render it into a cube map, prefilter mip levels by roughness and compute nine spherical harmonic coefficients.
+  3. Generate a BRDF lookup texture once and apply the split-sum method.
+  4. Refresh only when time or weather changes, spread across several frames.
+  5. Keep sun direction in one variable used by sky, shadows and probes.
+Test: Place a mirror sphere and a matte sphere on track under each sky.
+Done when: Reflection and shading colour match the visible background.
+Watch out: A mismatched sun direction between sky and shadows is immediately visible.
+Fallback: If cube map capture stutters, update one face per frame.
+
+[F-031] Place reflection probes
+Refs: E-012
+Goal: Local reflections around the circuit.
+Steps:
+  1. Place probes along straights, at corners, under bridges, in pit lane and in garages.
+  2. Capture them by baking or during loading into prefiltered cube maps.
+  3. Blend the two nearest probes for each car.
+  4. Use box projection inside garages.
+  5. Allow real-time updates on Ultra only, at most one cube face per frame.
+Test: Drive a lap watching a glossy car and toggle a probe debug view.
+Done when: Reflections change plausibly with no popping.
+Watch out: Cube map memory grows fast. Record probe memory per preset.
+Fallback: If memory is tight, reduce face size before reducing the number of probes.
+
+[F-032] Bake lightmaps and light probes
+Refs: E-011, C-019
+Goal: Cheap indirect light for static geometry.
+Steps:
+  1. Generate a non-overlapping second UV set for static meshes with padding between islands.
+  2. Bake with the ray tracer in F-052 for day, sunset and night.
+  3. Encode as RGBM or use RGB9_E5 and dilate island edges.
+  4. Sample baked probes along the track so moving cars match surroundings.
+  5. Stamp each bake with the mesh version.
+Test: Disable direct light and inspect bounce light across the whole lap.
+Done when: Soft indirect light with no seams, leaks or black patches.
+Watch out: Never bake movable barriers, debris or cars.
+Fallback: Until the baker exists, light from spherical harmonics and leave E-011 Not Started.
+
+[F-033] Define day, sunset and night
+Refs: E-005, E-088
+Goal: Three complete environments selected by data.
+Steps:
+  1. Put light direction, colours, intensity, sky, fog, exposure, lightmap set and colour grade in one record each.
+  2. Select the record on the race setup screen.
+  3. Switch floodlights, garage light, screens and car lights from the record.
+  4. Check flags, tyre bands and HUD colours in all three.
+  5. Keep grip and AI independent of lighting.
+Test: Run a race in each environment and capture the same five viewpoints.
+Done when: All three meet the frame target with readable braking points.
+Watch out: Do not duplicate rendering code per time of day; only data changes.
+Fallback: Finish day first, but do not mark E-088 done until all three environments work.
+
+[F-034] Light the night race
+Refs: E-004, E-088
+Goal: Many apparent lamps at low cost.
+Steps:
+  1. Bake static floodlight contribution into lightmaps.
+  2. For moving objects choose the two to four strongest nearby lights per track chunk.
+  3. Give lamps, discs, rain lights and screens emissive values above 1.0 so bloom finds them.
+  4. Use at most one shadow-casting light at night.
+  5. Fade light selection over distance to avoid sudden switching.
+Test: Drive the main straight at night and watch highlights move across the car.
+Done when: Lighting changes smoothly and GPU time stays within budget.
+Watch out: Looping over every light in every pixel is too slow.
+Fallback: If too dark to drive, raise the baked contribution instead of adding dynamic lights.
+
+[F-035] Add ambient occlusion
+Refs: E-015
+Goal: Depth in crevices and under bodywork.
+Steps:
+  1. Compute screen-space occlusion at half resolution from depth and normals.
+  2. Bound the radius and range-check samples to prevent halos.
+  3. Blur with a depth-aware filter and upsample.
+  4. Combine with material occlusion maps and apply to indirect light only.
+  5. Disable on Low.
+Test: View the occlusion buffer in wheel arches, garages and around car outlines.
+Done when: Crevices darken and no dark ring follows the car.
+Watch out: Applying occlusion to direct sunlight makes surfaces look dirty.
+Fallback: If halos remain, lower screen-space strength and rely on baked material occlusion.
+
+=== GROUP 05: ATMOSPHERE, VOLUMETRICS AND WEATHER (F-036 to F-044) ===
+These effects are heavy on overdraw and fill rate. Each needs a cap on particles, steps or resolution.
+Group gate: Dry to heavy rain works with volumetric light, spray and wet road while a full grid stays playable.
+
+[F-036] Add distance and height fog
+Refs: E-016, E-073
+Goal: Haze tied to weather.
+Steps:
+  1. Compute exponential height fog in scene shaders.
+  2. Tint fog toward sun colour when looking sunward.
+  3. Drive density from weather state with smooth transitions.
+  4. Apply the same function to particles, transparent objects and the sky horizon.
+  5. Cap density so braking boards remain visible at their stated distances.
+Test: Compare clear and heavy rain captures from the same braking point.
+Done when: Visibility drops believably and no unfogged object stands out.
+Watch out: Unfogged particles look pasted on top of the scene.
+Fallback: If fog hides markers, reduce density near the driving line.
+
+[F-037] Ray march volumetric light
+Refs: E-016
+Goal: Real shafts and haze from sun and key lamps.
+Steps:
+  1. At half or quarter resolution march from camera to scene depth in 16 to 32 steps.
+  2. At each step test the shadow map and add in-scattering with a Henyey-Greenstein phase function.
+  3. Offset the start per pixel with blue noise or interleaved gradient noise and filter over time.
+  4. Upsample using depth weights and composite before bloom.
+  5. Offer off, low and high levels.
+Test: Look toward a low sun through a gantry and a grandstand gap.
+Done when: Visible beams with clean car outlines and recorded cost per level.
+Watch out: Naive upsampling leaks light around silhouettes.
+Fallback: If over budget, use the light cones from F-038 on that preset.
+
+[F-038] Add light-cone geometry
+Refs: E-016, E-023
+Goal: A cheap beam look for low presets and many night lamps.
+Steps:
+  1. Build cone meshes for floodlights and pit lamps.
+  2. Shade them additively with view-angle and length falloff.
+  3. Fade where they meet geometry using depth and when the camera is inside.
+  4. Add slow noise movement during rain.
+  5. Cap the number visible at once.
+Test: Count overdraw and frame time with all night lamps on.
+Done when: Soft beams with little CPU cost and bounded overdraw.
+Watch out: Large overlapping cones can cost more than the ray march.
+Fallback: If cone edges show, widen the depth fade distance.
+
+[F-039] Move the clouds
+Refs: E-089
+Goal: Clouds that change the lighting.
+Steps:
+  1. Scroll two noise layers on a sky dome.
+  2. Drive coverage and speed from weather and wind.
+  3. Lower sun intensity and soften shadows as coverage rises.
+  4. Refresh environment light only after a noticeable coverage change.
+  5. Keep the pattern seeded so replays match.
+Test: Speed up weather time and watch cloud cover against light level.
+Done when: Lighting follows the clouds without sudden steps.
+Watch out: Full volumetric clouds are not required; do not add them without measured headroom.
+Fallback: A single scrolling layer is acceptable on Low.
+
+[F-040] Render rain
+Refs: E-074
+Goal: Rain that reads correctly from every camera.
+Steps:
+  1. Draw instanced streaks in a volume that wraps around the camera.
+  2. Add splashes on nearby road and droplets on the visor in cockpit view.
+  3. Block rain in garages and under bridges using zone volumes or a top-down occlusion map.
+  4. Orient streaks by rain velocity relative to the camera.
+  5. Scale counts by intensity and preset.
+Test: Ramp from dry to heavy while driving through the pit garage area.
+Done when: Rain changes smoothly and never falls through roofs.
+Watch out: Large transparent streaks near the lens waste fill rate.
+Fallback: If overdraw is high, cut streak length and count before anything else.
+
+[F-041] Render a wet road and drying line
+Refs: E-075, E-076
+Goal: Wetness that matches grip.
+Steps:
+  1. Read water depth per track segment and lateral strip from the simulation.
+  2. Darken base colour, lower roughness and flatten normals as depth rises.
+  3. Place puddles in low spots with ripple normals while raining.
+  4. Let passing cars clear a drying line and upload wetness as a small texture.
+  5. Feed wet pixels to screen-space reflections.
+Test: Overlay the grip map on the rendered road during a drying phase.
+Done when: Picture and physics use identical values.
+Watch out: A shiny road with dry grip destroys trust in the simulation.
+Fallback: Without screen-space reflections, use probes with low roughness on wet pixels.
+
+[F-042] Add tyre spray
+Refs: E-047, E-074
+Goal: Spray behind cars in the wet.
+Steps:
+  1. Emit from rear wheels in proportion to speed and water depth.
+  2. Fade particles softly against the depth buffer.
+  3. Render to a half-resolution target when fill cost is high.
+  4. Let spray reduce following visibility without removing it entirely.
+  5. Stop emission for airborne wheels.
+Test: Follow a pack in heavy rain from the cockpit and record frame time.
+Done when: Following is harder but playable and cost stays bounded.
+Watch out: A full grid in spray is a worst case and must be benchmarked.
+Fallback: If fill cost spikes, cap particles per car and shrink distant sprites.
+
+[F-043] Build the pooled particle system
+Refs: E-047, E-106, C-027
+Goal: One system for smoke, sparks and dust.
+Steps:
+  1. Preallocate arrays for position, velocity, age and type with a starting cap of 2,000 live particles.
+  2. Update on the CPU first and move to compute shaders only if profiling shows the need.
+  3. Pick the effect from surface material, slip and impact energy.
+  4. Sort only the blended groups that need it and draw sparks additively.
+  5. Recycle the oldest particle when the pool is full.
+Test: Trigger a multi-car crash and watch the live counter and allocation profiler.
+Done when: The cap holds and no allocation occurs during play.
+Watch out: Never grow the pool in response to a big crash.
+Fallback: If CPU update is too slow, profile it before moving work to compute shaders.
+
+[F-044] Animate flags, banners and trees
+Refs: E-087, E-090
+Goal: A living trackside at low cost.
+Steps:
+  1. Animate flags and banners in the vertex shader from a shared wind value.
+  2. Sway trees with small per-instance offsets.
+  3. Drive marshal flag colour and motion from race control only.
+  4. Skip updates for culled objects.
+  5. Match wind direction with spray, smoke and clouds.
+Test: Force each flag state and compare the trackside with the HUD.
+Done when: Flags always match race state and wind.
+Watch out: Do not store a second copy of flag state in the renderer.
+Fallback: Still flags with correct colours are acceptable until animation works.
+
+=== GROUP 06: RAY TRACING (F-045 to F-052) ===
+The reference GPU, Adreno 650, has no ray-tracing hardware. Everything in this group is software ray tracing, used only where it fits. Do not promise real-time full-scene ray tracing and do not write a hardware ray-tracing path.
+Group gate: Each ray-traced feature has a toggle, passes its tests and has a measured cost; the default presets still meet 60 FPS.
+
+[F-045] Define ray-tracing scope and settings
+Refs: C-055, E-023
+Goal: State exactly which ray-traced features exist.
+Steps:
+  1. Add a setting with Off, Effects and Photo Quality.
+  2. Effects means proxy-shape occlusion (F-047) plus screen-space ray marching (F-048).
+  3. Photo Quality adds the progressive path tracer (F-051) for frozen scenes.
+  4. Default to Off on Low and Medium.
+  5. Describe it in the menu as software ray tracing that may lower frame rate.
+Test: Switch each mode at runtime and confirm what turns on in a debug list.
+Done when: Modes behave as described and are tracked separately from E items.
+Watch out: Never label an effect ray traced if it casts no rays.
+Fallback: If a mode fails on the device, hide it instead of showing a broken option.
+
+[F-046] Write and test ray intersection routines
+Refs: C-022, C-067
+Goal: Correct maths proven on the CPU before any shader uses it.
+Steps:
+  1. Implement ray against plane, sphere, box by the slab method, capsule and triangle by Moller-Trumbore.
+  2. Return distance and normal and handle origins inside a shape.
+  3. Test known hits, misses, grazing, parallel and behind-origin cases.
+  4. Port the same maths into a GLSL include used by later orders.
+  5. Draw a debug scene comparing shader hits with CPU results.
+Test: Run the unit tests and the debug scene.
+Done when: All tests pass and both implementations agree within a stated tolerance.
+Watch out: Zero direction components create infinities; test axis-aligned rays.
+Fallback: Fix every failing maths test before writing any ray shader.
+
+[F-047] Ray trace grounding under cars
+Refs: E-009, E-015
+Goal: Soft ray-traced darkening under and between cars.
+Steps:
+  1. Approximate each car by a few boxes, capsules or spheres.
+  2. In the road shader cast toward the sun and test only nearby car proxies.
+  3. Add analytic sphere or box occlusion for ambient light.
+  4. Reject distant proxies with a bounding sphere before detailed tests.
+  5. Evaluate at reduced resolution and filter.
+Test: Move the camera so the casting car is off screen and check its effect remains.
+Done when: Stable view-independent grounding with a recorded cost.
+Watch out: Cost grows with pixels times proxies; limit both.
+Fallback: If over budget, keep shadow maps and disable this effect on that preset.
+
+[F-048] March screen-space reflections
+Refs: E-013
+Goal: Reflections by tracing rays through the depth buffer.
+Steps:
+  1. Reflect the view ray about the surface normal and step it in screen space.
+  2. Refine hits with a short binary search and reject thickness mismatches.
+  3. Fade at screen borders and fall back to probes when the ray misses.
+  4. Run at half resolution and only on wet or glossy pixels.
+  5. Filter results over time.
+Test: Drive behind a car at night in the wet and watch the screen edges.
+Done when: Lamps and cars reflect with no hard cut-off.
+Watch out: Objects that are not on screen cannot appear in these reflections.
+Fallback: If artefacts persist, limit the effect to smooth wet pixels.
+
+[F-049] Trace showroom and garage reflections
+Refs: E-014, E-034
+Goal: Accurate floor reflections in controlled rooms.
+Steps:
+  1. Treat the floor as a plane and the room as a box.
+  2. Trace reflection rays against the car proxy or tree from F-050 and the room box.
+  3. Soften by roughness with a small sample pattern.
+  4. Compare quality and cost with planar rendering in F-059.
+  5. Keep the better of the two and remove the other from this room.
+Test: Orbit the car in selection through all angles.
+Done when: Reflections align with the model at every angle.
+Watch out: Do not ship two techniques for the same surface.
+Fallback: A planar render is the fallback for the showroom floor.
+
+[F-050] Build a bounding volume hierarchy
+Refs: C-016, C-021
+Goal: An acceleration structure for triangle ray tracing.
+Steps:
+  1. Build with median or surface-area-heuristic splits in plain Java.
+  2. Flatten nodes and triangles into arrays suited to shader storage buffers.
+  3. Keep static circuit trees per chunk and separate car trees with transforms.
+  4. Traverse with a fixed-size stack and assert the maximum depth at build time.
+  5. Compare results with brute force.
+Test: Fire many random rays through both methods and log build time and mismatches.
+Done when: Zero mismatches and recorded build and memory figures.
+Watch out: A shader stack overflow fails silently.
+Fallback: If building the tree is slow, build it offline and load it from assets.
+
+[F-051] Add a photo mode path tracer
+Refs: E-100
+Goal: A high-quality still from a frozen scene.
+Steps:
+  1. Use OpenGL ES 3.1 compute shaders with geometry and materials in storage buffers.
+  2. Trace one path per pixel per pass with sun sampling, sky light and two to four cosine-weighted bounces.
+  3. Accumulate samples in float textures and show sample count and progress.
+  4. Dispatch in small tiles across frames and allow cancel at any moment.
+  5. Fall back to the normal photo render when compute is unavailable or memory is short.
+Test: Let one view accumulate, save at several sample counts and then exit.
+Done when: Noise falls with samples, the image saves and normal rendering returns.
+Watch out: In ES 3.1 a single image may be both read and written only in r32f, r32i or r32ui, so ping-pong two textures. Long dispatches can stall or reset the driver.
+Fallback: If compute fails, offer a supersampled raster capture and label it as not ray traced.
+
+[F-052] Write the lightmap and probe baker
+Refs: E-011, E-012, E-015
+Goal: Use ray tracing offline, where it costs nothing during a race.
+Steps:
+  1. Write a multithreaded Java baker using the hierarchy from F-050.
+  2. Trace hemisphere samples for every lightmap texel and probe position.
+  3. Save results with mesh version and settings so stale bakes are rejected.
+  4. Offer a preview quality and a final quality.
+  5. Make the bake resumable in chunks.
+Test: Change one wall, confirm the bake is flagged stale, rebake and compare.
+Done when: Bakes load correctly and their measured duration is reported.
+Watch out: Long bakes heat the tablet and can be killed by Android; resume from saved chunks.
+Fallback: An ambient-occlusion-only bake is a valid first result.
+
+=== GROUP 07: POST-PROCESSING AND IMAGE QUALITY (F-053 to F-060) ===
+Pass order: scene with occlusion, reflections, volumetrics, anti-aliasing, motion blur, depth of field, bloom, tone map, grade, upscale, HUD.
+Group gate: Every effect can be switched off alone and the frame is correct with all of them off.
+
+[F-053] Build the post-processing framework
+Refs: C-011, C-016
+Goal: A small reusable chain of passes.
+Steps:
+  1. Create render targets once per resolution and reuse them by name.
+  2. Draw full-screen triangles instead of two-triangle quads.
+  3. Call glInvalidateFramebuffer on attachments not needed afterwards.
+  4. Let presets enable passes through data.
+  5. Merge cheap passes into one shader where possible.
+Test: Toggle every pass and check glGetError in debug builds.
+Done when: All effects off returns the plain image and no GL errors appear.
+Watch out: Every extra full-resolution pass costs bandwidth on a 2880x1800 panel.
+Fallback: If invalidation causes artefacts, remove it for that attachment and record why.
+
+[F-054] Add anti-aliasing
+Refs: E-006
+Goal: Stable edges at speed.
+Steps:
+  1. Jitter the projection with a Halton (2,3) sequence.
+  2. Write motion vectors from current and previous transforms.
+  3. Reproject history and clamp it to the current pixel neighbourhood.
+  4. Provide FXAA or multisampling as a cheaper option.
+  5. Reset history on camera cuts, replay jumps and resolution changes.
+Test: Drive past fences and wires, then switch cameras quickly.
+Done when: Shimmer is reduced with no visible ghost cars.
+Watch out: Transparent particles lack valid motion vectors; handle them after or mask them.
+Fallback: If ghosting cannot be fixed, use FXAA and keep E-006 In Progress.
+
+[F-055] Add bloom
+Refs: E-004
+Goal: Glow for true light sources only.
+Steps:
+  1. Threshold bright values in the HDR image.
+  2. Downsample through several levels and upsample with additive blending.
+  3. Weight the first downsample to suppress single very bright pixels.
+  4. Expose intensity and an off switch.
+  5. Keep the HUD outside the chain.
+Test: Compare white kerbs at noon with brake discs at night.
+Done when: Lamps and hot discs glow and kerbs do not.
+Watch out: Isolated bright pixels flicker without the weighted downsample.
+Fallback: Use fewer levels on Low.
+
+[F-056] Add colour grading
+Refs: E-005
+Goal: The final look of each environment.
+Steps:
+  1. Store small 3D lookup tables, for example 32 entries per side.
+  2. Apply them after tone mapping.
+  3. Blend between two tables during time or weather changes.
+  4. Keep a neutral table for debugging.
+  5. Generate tables with the texture tool.
+Test: Apply the neutral table to a colour chart and compare with grading off.
+Done when: Neutral grading leaves colours unchanged.
+Watch out: Sample at texel centres or every colour shifts slightly.
+Fallback: If 3D textures misbehave, use a two-dimensional strip table.
+
+[F-057] Add motion blur
+Refs: E-007
+Goal: Speed sensation without hiding the road.
+Steps:
+  1. Reuse the motion vector buffer.
+  2. Blur along velocity with a clamped length and depth awareness.
+  3. Mask out cockpit, wheel display and HUD.
+  4. Scale by shutter time so the look does not change with frame rate.
+  5. Offer intensity including off.
+Test: Record at 60 and at a higher cap with the same speed.
+Done when: Trackside blurs similarly in both and the wheel display stays sharp.
+Watch out: Excess blur removes braking reference points.
+Fallback: Camera-only blur is a first step, not a finished E-007.
+
+[F-058] Add depth of field
+Refs: E-017
+Goal: Focus effects for menus, replay, ceremonies and photo mode.
+Steps:
+  1. Compute circle of confusion from depth, focus distance and aperture.
+  2. Blur at half resolution and treat near and far fields separately.
+  3. Let photo mode set focus by tapping.
+  4. Prevent background colour bleeding onto the focused subject.
+  5. Force it off during driving.
+Test: Focus on a near wheel, then on a far grandstand.
+Done when: The chosen subject is sharp with clean edges.
+Watch out: It must never affect the live driving view.
+Fallback: A simple two-layer blur is acceptable in menus while the full method is built.
+
+[F-059] Render mirrors and planar reflections
+Refs: E-014, E-057
+Goal: Working rear view in the cockpit.
+Steps:
+  1. Render a rear-facing view into a small texture and flip it horizontally.
+  2. Use reduced detail, draw distance and effects.
+  3. Share one render between both mirrors where the geometry allows.
+  4. Update every other frame on low presets.
+  5. Turn off a mirror whose part is destroyed.
+Test: Place a car behind on the left, then on the right.
+Done when: It appears on the matching mirror with plausible size.
+Watch out: Each extra view repeats draw calls; keep its layer list short.
+Fallback: Lower mirror resolution before considering removal.
+
+[F-060] Add dynamic resolution
+Refs: C-015, E-020
+Goal: Hold frame time by scaling the 3D resolution.
+Steps:
+  1. Allocate targets at maximum size and render into a smaller viewport.
+  2. Adjust scale from smoothed GPU time, or total frame time without GPU timing.
+  3. Use a starting range of 0.65 to 1.00 with small steps and hysteresis.
+  4. Upscale with mild sharpening and draw the HUD at native resolution.
+  5. Log each change with its cause.
+Test: Force a heavy load, then remove it.
+Done when: Scale falls and recovers without rapid oscillation.
+Watch out: Every pass must use the scaled texture range or edges show leftover pixels.
+Fallback: Without GPU timers, use total frame time and adjust more slowly.
+
+=== GROUP 08: PHYSICS, DAMAGE AND RACE SYSTEMS (F-061 to F-070) ===
+Port existing logic into the 3D world. Replace only what cannot express height, rotation or damage.
+Group gate: A full race with AI, pit stops, weather, damage and race control finishes without stuck cars or wrong classification.
+
+[F-061] Implement 3D vehicle physics
+Refs: E-025, E-058
+Goal: A rigid body on four suspended wheels.
+Steps:
+  1. Model mass, inertia tensor and centre of gravity and integrate orientation with quaternions at 1/120 s.
+  2. Cast one ray per wheel and apply spring and damper forces from compression.
+  3. Compute slip ratio and slip angle with a combined grip curve such as a simplified Magic Formula.
+  4. Add engine torque curve, gears, brake balance, drag and downforce proportional to speed squared.
+  5. Keep all tuning values in data files with units.
+Test: Script straight-line, braking and constant-radius tests and compare across frame caps.
+Done when: Results repeat within stated tolerances and handling is controllable with touch and tilt.
+Watch out: Slip formulas divide by speeds near zero; use a separate low-speed model.
+Fallback: Tune on a flat test pad before using the full circuit.
+
+[F-062] Resolve collisions in 3D
+Refs: E-026, E-101, E-102
+Goal: Stable and believable contact at racing speed.
+Steps:
+  1. Use compound boxes for cars and segments or meshes for barriers and terrain.
+  2. Use swept or substep tests so fast cars cannot tunnel.
+  3. Apply impulses with friction, restitution and off-centre torque.
+  4. Set surface values for steel barrier, tyre wall, gravel, grass and kerb.
+  5. Emit an event carrying contact point, energy and materials.
+Test: Fire cars at walls and each other from many angles and speeds.
+Done when: No car passes through geometry or is launched unrealistically.
+Watch out: Correct overlap gently; large position fixes add energy.
+Fallback: Add substeps before adding more complex colliders.
+
+[F-063] Model damage and four severity levels
+Refs: E-068, E-069, E-103, E-104, E-108, E-110
+Goal: Per-part damage driving handling and visuals.
+Steps:
+  1. Give each part health 100: minor 76-99, moderate 46-75, severe 1-45, critical 0.
+  2. Convert impact energy into damage using the contact location.
+  3. Map each level to handling effects, mesh swap or bend and a HUD warning.
+  4. Model engine, gearbox, brakes, cooling, suspension, steering, wings and bodywork.
+  5. Persist damage through pit stops, saves and replays.
+Test: Use a debug menu to set each part to each level.
+Done when: Handling, mesh, HUD and saved state agree every time.
+Watch out: Offer reduced and visual-only damage settings without changing race rules.
+Fallback: Start with wings and wheels, then extend; E-104 stays In Progress until all parts work.
+
+[F-064] Detach parts and simulate debris
+Refs: E-105
+Goal: Parts that break off and fly.
+Steps:
+  1. Detach a part past its threshold and spawn it with the car's velocity and spin.
+  2. Simulate pieces as simple rigid bodies against ground and barriers.
+  3. Start with a cap of 64 active pieces and put resting pieces to sleep.
+  4. Report debris on the racing surface to race control.
+  5. Remove pieces after recovery under neutralisation.
+Test: Break many parts at once in the middle of the straight.
+Done when: The cap holds, the right flag appears and debris is cleared.
+Watch out: Use far fewer collision shapes than visual triangles.
+Fallback: Without rigid bodies, use sliding pieces and keep E-105 In Progress.
+
+[F-065] Drive the AI opponents in 3D
+Refs: E-028, E-051
+Goal: Opponents using the same physics as the player.
+Steps:
+  1. Compute corner speed limits from curvature, then run a backward pass for braking points.
+  2. Steer to a look-ahead point and control pedals from speed error.
+  3. Add overtaking and defending lanes, avoidance and reaction to flags, weather and damage.
+  4. Add simple pit decisions from tyre wear, damage and rain.
+  5. Vary skill through data, never through hidden grip changes.
+Test: Run twenty seeded AI-only races headless and summarise stalls, crashes and lap times.
+Done when: No car stays permanently stuck and every race classifies.
+Watch out: Keep AI under a starting budget of 2 ms per frame for the field.
+Fallback: If overtaking causes crashes, hold position and improve avoidance first.
+
+[F-066] Simulate tyres, fuel and pit stops
+Refs: E-063, E-064, E-065, E-066, E-067, E-110
+Goal: Strategy that changes lap times.
+Steps:
+  1. Track wear and temperature per wheel and fuel mass in the simulation.
+  2. Define soft, medium, hard, intermediate and wet compounds in data.
+  3. Implement pit request, 80 km/h limiter, box stop, crew animation and safe release.
+  4. Offer repairs with stated time costs.
+  5. Estimate laps of fuel and tyre life for the HUD.
+Test: Run no-stop and two-stop races with the same seed.
+Done when: Results differ for reasons visible in the data.
+Watch out: Pausing or resuming mid-stop must not apply a service twice.
+Fallback: Ship tyre changes first; repairs and fuel follow before the items are Verified.
+
+[F-067] Centralise race control
+Refs: E-077, E-078, E-079, E-080, E-107, E-110
+Goal: One authority for flags and neutralisations.
+Steps:
+  1. Classify incidents by obstruction and danger.
+  2. Issue local yellow, virtual safety car or safety car with hysteresis.
+  3. Publish events to HUD, marshals, AI, audio and lights.
+  4. Handle delta, queueing, restart, lapped cars, wreck recovery, retirements and the chequered flag.
+  5. Log every ruling with its inputs.
+Test: Replay a stored incident several times and compare rulings.
+Done when: Identical input gives identical rulings and no other class sets flags.
+Watch out: Escalate when a second incident occurs during a neutralisation.
+Fallback: Deliver yellow flags first; the safety car depends on stable AI.
+
+[F-068] Time laps, rank cars and apply penalties
+Refs: E-029, E-030, E-031, E-032, E-033, E-061, E-070
+Goal: Accurate timing and fair rules.
+Steps:
+  1. Time from simulation steps and interpolate the moment of line crossing.
+  2. Require ordered checkpoints for a valid lap.
+  3. Rank by laps and distance and freeze order at each finish.
+  4. Run start lights with a random hold from grid slots; give 5 s for jump starts and after three limit warnings.
+  5. Save best laps only when valid and unassisted categories are labelled.
+Test: Unit test reverse crossing, reset, lapped cars, ties and pause.
+Done when: All tests pass and timing matches replay.
+Watch out: Penalised or reset laps must never become records.
+Fallback: Fix the simulation clock before saving any record.
+
+[F-069] Add the overtake wing and slipstream
+Refs: E-071, E-072
+Goal: A fictional drag-reduction aid and aerodynamic wake.
+Steps:
+  1. Store detection and activation zones in track data.
+  2. Allow use from lap 3 within 1.0 s, close on braking and disable in rain and neutralisation.
+  3. Reduce drag inside a wake volume and reduce downforce there through corners.
+  4. Animate the wing flap and show availability on the HUD.
+  5. Give AI identical rules.
+Test: Measure top speed with wing closed and open, alone and in the wake.
+Done when: Differences are measurable and availability matches the rules.
+Watch out: Keep every threshold in data for tuning.
+Fallback: Disable the aid and log an error when zone data is invalid.
+
+[F-070] Run one weather and grip model
+Refs: E-073, E-074, E-076
+Goal: A single weather state drives everything.
+Steps:
+  1. Schedule cloud, rain intensity, wind, air and track temperature from a seed.
+  2. Update water depth and rubber per track segment over time.
+  3. Compute grip for each tyre type from the surface state.
+  4. Publish the state to renderer, audio, AI and HUD.
+  5. Offer fixed and changing weather on race setup.
+Test: Run the same seed twice and compare the timeline.
+Done when: Identical weather and lap times that respond to it.
+Watch out: Change gradually enough for the player to choose tyres.
+Fallback: Deliver fixed weather first and changing weather after grip is verified.
+
+=== GROUP 09: PRESENTATION AND CAMERAS (F-071 to F-075) ===
+All sequences can be skipped and none may change race results.
+Group gate: Introduction to trophy plays through, can be skipped at every step, and replay matches the race.
+
+[F-071] Place broadcast and crash cameras
+Refs: E-081, E-109
+Goal: Television-style coverage of the whole circuit.
+Steps:
+  1. Author camera positions, zoom limits and trigger zones in track data.
+  2. Add smooth tracking and a helicopter path.
+  3. For severe and critical crashes pick the clearest angle using visibility rays.
+  4. Play crash footage in slow motion and allow one-tap skip.
+  5. Never take control from a player who is still driving.
+Test: Watch a full replay using only automatic cameras.
+Done when: Every corner has coverage and no camera sits inside geometry.
+Watch out: Grandstands and gantries can block a camera; test sight lines.
+Fallback: Use gantry cameras on the straight until all zones are authored.
+
+[F-072] Build the replay system
+Refs: E-099
+Goal: Rewatch any race exactly.
+Steps:
+  1. Record inputs every step and full snapshots every second.
+  2. Include weather, damage, debris, penalties and race-control events.
+  3. Offer play, pause, speed, rewind, car and camera selection.
+  4. Cap storage and stamp the game version.
+  5. Rebuild visual effects from events during playback.
+Test: Record a rain race with a large crash and compare final order and damage.
+Done when: Playback matches the race.
+Watch out: Do not rely on determinism alone; correct drift from snapshots.
+Fallback: If storage is tight, keep only the latest race.
+
+[F-073] Build photo mode
+Refs: E-100
+Goal: Compose and save pictures.
+Steps:
+  1. Freeze the simulation and detach a camera with movement limits.
+  2. Add field of view, roll, focus, aperture, exposure, grade and HUD off.
+  3. Save through MediaStore, rendering large images in tiles when needed.
+  4. Offer the path tracer when ray tracing is set to Photo Quality.
+  5. Restore the exact state on exit.
+Test: Save images in both orientations and resume the race.
+Done when: Saved images match the view and race state is unchanged.
+Watch out: Check free memory before large captures.
+Fallback: If media saving fails, save to the app folder and tell the user where it is.
+
+[F-074] Stage introduction, grid, podium and trophy
+Refs: E-062, E-091, E-092, E-093, E-097, E-098
+Goal: Ceremonies built from real results.
+Steps:
+  1. Drive each scene from a small timeline of camera keys and events.
+  2. Run the optional formation lap before the grid presentation.
+  3. Show names, numbers and positions from classification data.
+  4. Add confetti, original trophy models and fictional team flags.
+  5. Save results and award trophies once before animation starts.
+Test: Skip at random moments and force-close during the podium.
+Done when: The next screen is always correct and nothing is lost or duplicated.
+Watch out: Ceremonies must tolerate retired or damaged cars.
+Fallback: A static results scene is an acceptable first step.
+
+[F-075] Animate spectators and marshals
+Refs: E-082, E-087
+Goal: People without heavy cost.
+Steps:
+  1. Draw crowds as instanced animated cards from an atlas with varied timing.
+  2. Use low-poly marshal figures at posts.
+  3. React to start, passes, crashes and finish.
+  4. Scale density by preset and distance.
+  5. Replace distant stands with a single textured surface.
+Test: Profile the fullest stand with maximum and minimum density.
+Done when: Stands look occupied and the cost is recorded.
+Watch out: Alpha-tested cards cause overdraw; keep them tight around figures.
+Fallback: Textured stands are acceptable on Low.
+
+=== GROUP 10: AUDIO (F-076 to F-078) ===
+Only original or licensed sound. Audio follows simulation values and never decides them.
+Group gate: Engine, surfaces, impacts and music work on speakers and headphones and survive interruptions.
+
+[F-076] Synthesize the engine sound
+Refs: E-043
+Goal: Responsive engine audio tied to revs and load.
+Steps:
+  1. Stream through AudioTrack in low-latency mode from a dedicated thread.
+  2. Build tone from harmonics of the firing frequency (rpm/60 x cylinders/2 for a four-stroke) or crossfade original loops.
+  3. Shape level and tone by throttle, gear shifts and limiter.
+  4. Add distance falloff, panning and Doppler for opponents with a voice limit.
+  5. Smooth parameter changes across each buffer.
+Test: Sweep revs in every gear and park beside an opponent.
+Done when: No clicks, pitch follows revs and nearby cars can be located.
+Watch out: Never allocate or block inside the audio loop.
+Fallback: If low-latency mode is unavailable, use the default mode with a larger buffer.
+
+[F-077] Add surface, tyre and impact sounds
+Refs: E-044, E-106
+Goal: The grip limit and surfaces can be heard.
+Steps:
+  1. Create original loops for squeal, lock-up, kerb, gravel, grass, wind and spray.
+  2. Crossfade by slip, load, speed and surface.
+  3. Layer impact sounds by energy and material.
+  4. Pool voices with priorities: warnings first, then player, impacts, rivals and ambience.
+  5. Add crowd and pit ambience by location.
+Test: Drive every surface with eyes off the screen.
+Done when: Each surface and lock-up is identifiable.
+Watch out: Add hysteresis so a wheel chattering on an edge does not retrigger sounds.
+Fallback: Use generated noise-based loops until better original samples exist.
+
+[F-078] Add music and the mixer
+Refs: C-088, E-045
+Goal: Balanced sound under player control.
+Steps:
+  1. Provide original menu, results and podium music with seamless loops.
+  2. Add sliders for master, engine, effects, music and voice cues.
+  3. Request audio focus and duck or pause correctly.
+  4. Handle headphone removal and Bluetooth changes.
+  5. Duck music under race-control messages.
+Test: Trigger a notification, a call if possible and a headphone unplug.
+Done when: Audio ducks, pauses and resumes correctly.
+Watch out: No unlicensed music, including for placeholders that could ship.
+Fallback: Ship without music instead of using unlicensed music.
+
+=== GROUP 11: UI AND CONTROLS (F-079 to F-083) ===
+Tablet first, both orientations, every screen usable by touch and by controller.
+Group gate: A player can set up, race, pause, finish and change settings using touch alone or a gamepad alone.
+
+[F-079] Draw the HUD and minimap over 3D
+Refs: E-038, E-039, E-040, E-094, E-095, E-096
+Goal: Clear information above the scene.
+Steps:
+  1. Reuse the existing vector drawing code in an overlay View.
+  2. Read one consistent snapshot per frame from the simulation.
+  3. Show position, lap, times, speed, gear, tyre, fuel, damage, flags and overtake availability.
+  4. Generate the minimap from track spline data with shaped markers.
+  5. Queue position, overtake and personal-best notices so they never overlap.
+Test: Capture the HUD at native resolution with long names and large font scale.
+Done when: All text is readable, inside safe areas and clear of the driving line.
+Watch out: Do not create Paint or String objects every frame.
+Fallback: Keep the old HUD until the new overlay passes the same checks.
+
+[F-080] Build menus and race flow
+Refs: E-034, E-041, E-042, E-049, E-050
+Goal: Complete navigation with no dead ends.
+Steps:
+  1. Build main, race setup, car selection, garage, records, replays, settings, loading, pause and results screens.
+  2. Show the rotating 3D car in selection.
+  3. Load asynchronously with real progress and a retry on failure.
+  4. Define Android Back behaviour on every screen.
+  5. Add a visible focus order for controllers.
+Test: Visit every screen and return using touch, Back and then a gamepad.
+Done when: Every screen is reachable and exitable.
+Watch out: Backgrounding during loading must not crash or duplicate the load.
+Fallback: Plain lists are acceptable before artwork exists.
+
+[F-081] Add touch and tilt controls
+Refs: C-006, C-007, C-008, E-024, E-035
+Goal: Precise, configurable controls.
+Steps:
+  1. Track pointers by ID and handle pointer up and cancel.
+  2. Read the game rotation vector or gravity sensor and remap for display rotation.
+  3. Add sensitivity, dead zone, calibration and movable resizable buttons.
+  4. Add the reset button with a 1.5 s hold and a cooldown.
+  5. Unregister sensors when paused.
+Test: Hold steering, brake and reset together and test all four display rotations.
+Done when: Inputs never stick and tilt direction is correct everywhere.
+Watch out: An unhandled cancel event leaves throttle stuck on.
+Fallback: If a sensor is absent, offer touch steering and say why tilt is unavailable.
+
+[F-082] Support controller, keyboard and mouse
+Refs: C-009, C-010
+Goal: Alternative input through the same actions.
+Steps:
+  1. Map every device to one action table shared with touch.
+  2. Read stick and trigger axes and use the device's reported flat range as dead zone.
+  3. Allow remapping and show matching button prompts.
+  4. Pause when the active controller disconnects.
+  5. Hide touch buttons while a controller is in use and restore them on touch.
+Test: Log raw axes from the pad first, then complete a race with it.
+Done when: Racing and menus work without touching the screen.
+Watch out: Triggers report on different axes on different pads.
+Fallback: If no controller is available, record the item as untested.
+
+[F-083] Handle fullscreen, orientation and windows
+Refs: C-002, C-003, C-004, C-056, C-059
+Goal: A fullscreen interface that adapts.
+Steps:
+  1. Hide system bars with WindowInsetsController on Android 11 and later with a fallback before that.
+  2. Respect display cutouts and gesture insets.
+  3. Support rotation, resize and split screen without restarting the race.
+  4. Request a higher refresh mode only when supported and chosen.
+  5. Scale interface sizes in density-independent units.
+Test: Rotate and resize during a race, a pit stop and a replay.
+Done when: State and controls survive every change.
+Watch out: If configuration changes are handled manually, layouts must be updated manually too.
+Fallback: On Android versions before 11, use the legacy immersive flags.
+
+=== GROUP 12: PERFORMANCE, QUALITY AND RELEASE (F-084 to F-090) ===
+Measurement decides. Reduce cost where data shows it and report what was not verified.
+Group gate: A signed APK passes the checklist on the tablet and the handover documents are complete.
+
+[F-084] Define graphics presets
+Refs: C-052, E-023
+Goal: Low, Medium, High, Ultra and Custom.
+Steps:
+  1. Put every switch named in this file into one preset table.
+  2. Choose the first-run preset from a short benchmark.
+  3. Apply changes live or say clearly that a reload is needed.
+  4. Save the choice and validate loaded values.
+  5. Show the expected cost of each setting in plain words.
+Test: Cycle all presets twice, restart and run the benchmark on each.
+Done when: Each preset has a saved benchmark result and persists.
+Watch out: Presets must never change physics or rules.
+Fallback: Ship Medium first and derive the other presets from measurements.
+
+[F-085] Profile CPU and GPU
+Refs: C-072, C-073, C-075, C-076
+Goal: Find the real bottleneck before optimising.
+Steps:
+  1. Run the benchmark at half resolution to detect pixel-bound frames.
+  2. Disable passes one by one and record each change.
+  3. Time simulation, AI and draw submission separately.
+  4. Count allocations during steady driving.
+  5. Fix the largest cost first and rerun the same benchmark.
+Test: Keep before and after result files for every optimisation.
+Done when: Each change is justified by numbers.
+Watch out: Do not optimise from guesses or from a single run.
+Fallback: If no GPU tool works, use pass toggling and timer queries.
+
+[F-086] Manage heat, battery and memory
+Refs: C-020, C-042, C-043, C-057, C-091
+Goal: Stay stable in long sessions.
+Steps:
+  1. Listen for thermal status changes on Android 10 and later.
+  2. Step down resolution, particles and shadows, then frame cap, and restore slowly.
+  3. Release caches in response to onTrimMemory.
+  4. Cap menu frame rate and stop all work in the background.
+  5. Log a 30-minute session with scaling steps, memory and battery.
+Test: Run repeated long races and compare the first and last benchmark.
+Done when: No steady memory growth and scaling behaves as designed.
+Watch out: Report only readings the platform actually provides.
+Fallback: Without thermal APIs, use sustained frame time as the signal.
+
+[F-087] Protect save data
+Refs: C-029, C-030, C-097, E-032
+Goal: Never lose progress.
+Steps:
+  1. Version every file and add a CRC32 checksum.
+  2. Write to a temporary file, then rename over the old one.
+  3. Keep the last good backup.
+  4. Migrate older formats and validate value ranges.
+  5. Include garage, records, settings and race resume state.
+Test: Truncate and alter files on purpose, then launch.
+Done when: The game recovers or resets safely and tells the player.
+Watch out: Checksums detect damage; they do not make invalid values valid.
+Fallback: If rename fails on the target path, keep two rotating save files.
+
+[F-088] Automate tests
+Refs: C-038, C-067, C-068, C-070
+Goal: Protect working features.
+Steps:
+  1. Use plain Java assertions run by one script, with no framework.
+  2. Cover laps, ranking, penalties, damage, ray maths, mesh files and save formats.
+  3. Add seeded headless races.
+  4. Add a regression case for each fixed bug where practical.
+  5. Run the script before every commit.
+Test: Introduce a known fault and confirm a test fails.
+Done when: One command reports clear pass or fail.
+Watch out: Passing logic tests say nothing about visuals; those need device captures.
+Fallback: If logic needs Android to be tested, move the logic out of that class.
+
+[F-089] Keep tracker, documents and history honest
+Refs: C-037, C-039, C-040
+Goal: Status that matches reality.
+Steps:
+  1. List every F order and E and C item in docs/TRACKER.md.
+  2. Use Not Started, In Progress, Implemented, Verified and Blocked.
+  3. Record the capture, log or test behind each Verified entry.
+  4. Commit after each order with its ID in the message.
+  5. Update build and architecture notes in the same commit.
+Test: Pick three Verified rows and open their evidence.
+Done when: Tracker, code and history agree.
+Watch out: Implemented is not the same as Verified.
+Fallback: If evidence is missing, lower the status.
+
+[F-090] Release and hand over
+Refs: C-047, C-050, C-083, C-099, C-100
+Goal: A verified APK with complete notes.
+Steps:
+  1. Build a release with test menus and overlays removed and a higher version code.
+  2. Verify the signature with apksigner and record the SHA-256.
+  3. Test fresh install, upgrade, airplane-mode start and the full checklist on the tablet.
+  4. Write setup, build, architecture, asset licences, known limits and next steps.
+  5. List every requirement that is not Verified.
+Test: Compare the hash of the tested file with the delivered file.
+Done when: Hashes match and the user has the checklist results.
+Watch out: The user keeps the signing key; never print its password.
+Fallback: If signing fails, stop and report. Never ship a debug-signed file as the release.
+
+=== APPENDIX A: STANDING DUTIES ===
+These method items apply across orders rather than to one order.
+C-001: Keep the project a native Android app built by tools/build.sh, not a web wrapper.
+C-012: Keep main and GL threads light, move mesh generation and baking to workers and never assume core numbering.
+C-014: After 60 FPS holds, offer 90, 120 and 144 caps only where the display reports them.
+C-024: Boot, menu, garage, race and results scenes each own and release their resources.
+C-026: Load per track and preset, release on return to menu and confirm memory settles near baseline.
+C-028: Use typed events for lap, flag, damage and notices and remove listeners with their owner.
+C-033: With every order explain what the code does, how to run it, how it can fail and how to undo it.
+C-034: Confirm any new package exists, suits the licence and builds in Termux, pin it and ask first.
+C-035: Reproduce, read the log, state a likely cause, change one thing and verify.
+C-036: Recommend an optimisation only with a measurement, expected gain and visual cost.
+C-044: Every feature works with airplane mode on.
+C-045: No network feature exists, so confirm the manifest holds no INTERNET permission.
+C-049: Record minimum and target SDK and list which Android versions were really tested.
+C-051: Lay out for a large landscape screen first and then verify portrait.
+C-053: Touch layouts can be moved and are saved separately for each orientation.
+C-054: Pace frames to the display and judge smoothness by frame-time percentiles.
+C-058: Cap menu frame rate, stop drawing when hidden and offer a battery saver.
+C-060: Anything visual or performance related needs a check on the user's tablet.
+C-061: Use one style and format only the files you change.
+C-062: Keep functions short, names clear and comments about reasons.
+C-063: Search before writing and merge logic that carries the same meaning.
+C-064: Enable all compiler warnings (for javac, -Xlint:all) and triage each one.
+C-069: Visit every screen after any interface change and record the result.
+C-071: Log physics step time with a full grid and the maximum debris count.
+C-077: Log art.gc.gc-count and art.gc.gc-time from Debug.getRuntimeStat for each race.
+C-079: Time each loading stage and reduce the largest first.
+C-080: Stop sensors, audio, worker threads and rendering whenever the game is not visible.
+C-081: Request no permission unless a shipped feature needs it.
+C-082: Test fresh install, upgrade and uninstall for each release candidate.
+C-084: Rotate in menus, during a race, on pause and in photo mode.
+C-085: Draw contact points in a debug overlay to check edges and multiple fingers.
+C-086: Calibrate tilt in several holding positions and check neutral drift.
+C-087: Check the largest system font and display size settings.
+C-090: Kill the process during a race and during a save; the next launch stays stable.
+C-092: Run long stress sessions and log every thermal status change.
+C-093: Compare battery use only at equal duration, brightness and refresh rate.
+C-094: Report install, save, replay, log and capture sizes and offer cleanup.
+C-095: Run the whole checklist on the actual unit and record its OS version and memory size.
+C-096: Restart the tablet, keep radios off and launch the game.
+C-098: Check the debuggable flag, signing, version code and removal of debug menus.
+C-101: Use spare memory for preloading and larger textures only within measured limits.
+
+=== APPENDIX B: FORMULA REFERENCE ===
+World units are metres, y is up and the system is right-handed. Vectors are normalised where used as directions.
+
+GGX distribution, with a = roughness squared:
+  D = a^2 / (pi * ((n.h)^2 * (a^2 - 1) + 1)^2)
+Height-correlated Smith visibility (includes the 1/(4 n.l n.v) term):
+  V = 0.5 / (n.l*sqrt((n.v)^2*(1-a^2)+a^2) + n.v*sqrt((n.l)^2*(1-a^2)+a^2))
+Schlick Fresnel: F = F0 + (1 - F0) * (1 - v.h)^5
+Specular = D * V * F. Lambert diffuse = baseColor / pi * (1 - metallic).
+Clear coat: Vc = 0.25 / (l.h)^2; Fc = Schlick with F0 0.04 times coat strength;
+  result = base * (1 - Fc) + Dc * Vc * Fc
+Split-sum environment specular = prefiltered(R, roughness) * (F0 * lut.x + lut.y)
+Exposure: color = color * 2^EV
+Fitted ACES tone map: clamp((x*(2.51x+0.03)) / (x*(2.43x+0.59)+0.14), 0, 1)
+
+Henyey-Greenstein phase: p = (1 - g^2) / (4*pi * (1 + g^2 - 2*g*cos)^1.5)
+Beer-Lambert transmittance: T = exp(-density * distance)
+Height fog density: d(h) = d0 * exp(-falloff * h)
+
+Ray and sphere (unit direction d): oc = o - center; b = dot(oc,d); c = dot(oc,oc) - r^2;
+  h = b^2 - c; miss if h < 0; nearest t = -b - sqrt(h)
+Ray and box: t1 = (min - o)/d; t2 = (max - o)/d; near = largest of min(t1,t2);
+  far = smallest of max(t1,t2); hit if far >= max(near, 0)
+Cosine hemisphere sample: r = sqrt(u1); phi = 2*pi*u2;
+  local = (r*cos(phi), r*sin(phi), sqrt(1 - u1)); Lambert path weight = albedo
+Running mean for accumulation: m = m + (x - m) / n
+
+Frame-rate independent smoothing: blend = 1 - exp(-k * dt)
+Drag = 0.5 * rho * Cd * A * v^2; downforce = 0.5 * rho * Cl * A * v^2; rho about 1.225 kg/m^3
+Slip ratio = (wheelSpeed * radius - vx) / max(|vx|, small)
+Slip angle = atan2(vy, max(|vx|, small))
+Magic Formula: F = D * sin(C * atan(B*x - E * (B*x - atan(B*x))))
+Corner speed without downforce: v = sqrt(mu * g * radius)
+Braking backward pass: v[i] = min(v[i], sqrt(v[i+1]^2 + 2 * decel * ds))
+Four-stroke firing frequency: rpm / 60 * cylinders / 2
+Thin-lens blur diameter: f^2 / (N * (s - f)) * |d - s| / d
+  (f focal length, N f-number, s focus distance, d object distance)
+
+=== APPENDIX C: STARTING BUDGETS ===
+These are starting targets and arithmetic, not measurements from the device.
+
+Frame time: 60 FPS = 16.67 ms; 90 = 11.11 ms; 120 = 8.33 ms; 144 = 6.94 ms.
+CPU at 60 FPS: simulation 3 ms, AI 2 ms, draw submission 5 ms.
+GPU at 60 FPS (13 ms total): shadows 2.5, scene 5.5, occlusion 1.0, reflections 1.0,
+  volumetrics 1.0, other post 1.7, HUD 0.3.
+Pixels: native 2880x1800 = 5,184,000; scale 0.75 = 2,916,000; scale 0.65 = 2,190,240.
+One native RGBA8 target = 20.7 MB; one native RGBA16F target = 41.5 MB.
+One 2048x2048 shadow layer at 32 bits = 16 MiB; one 1024x1024 layer = 4 MiB.
+2048x2048 texture with mipmaps: RGBA8 about 22.4 MB, ASTC 4x4 about 5.6 MB,
+  ASTC 8x8 about 1.4 MB.
+ASTC rates: 4x4 = 8 bits per pixel, 6x6 = 3.56, 8x8 = 2.
+Scene ceilings: 300 draw calls, 500,000 visible triangles, 2,000 particles,
+  64 debris pieces, 4 dynamic lights per chunk.
+If a ceiling is exceeded and the frame budget still holds, record it and continue.
+
+=== APPENDIX D: WHAT TO SEND THE USER AFTER EACH GROUP ===
+GROUP 01: The inventory report, the build output and a capture from F-004 showing the first 3D scene.
+GROUP 02: One capture from each camera view, the three car designs and the overlay with draw calls.
+GROUP 03: The ASTC texture report, road close-ups and captures of gloss and matte paint.
+GROUP 04: The same five viewpoints in day, sunset and night with the cost table for each feature.
+GROUP 05: Captures of a low sun through a gantry, heavy rain behind a pack and a drying line.
+GROUP 06: Toggle comparisons, unit test output and a saved path-traced photo with its sample count.
+GROUP 07: Before and after pairs for every effect and a short note on which ones cost most.
+GROUP 08: A full race log with a crash, a pit stop, a safety car and the final classification.
+GROUP 09: A replay of one race, a saved photo and the podium screen.
+GROUP 10: A short description from the user of what was heard on speakers and on headphones.
+GROUP 11: Captures of the HUD in both orientations and the logged controller axes.
+GROUP 12: The benchmark table, 30-minute session log, test output and release file hash.
+
+=== APPENDIX E: SYMPTOMS AND FIRST CHECKS ===
+Black screen: check shader compile and link logs, the clear colour, camera position and matrices.
+Texture samples black: with a mipmap filter every level must exist, or the texture is incomplete.
+GL calls do nothing: they ran on a thread without a current context; move them to the GL thread.
+Nothing draws after resume: GL objects were not recreated in onSurfaceCreated.
+Model partly invisible: check triangle winding against back-face culling.
+Lighting comes from the wrong side: check normals and the normal matrix.
+Colours washed out or too dark: sRGB was encoded or decoded twice, or not at all.
+Surfaces flicker: depth fighting; increase the near plane or offset the decal.
+Shadow stripes or detached shadows: adjust depth and normal bias per cascade.
+Shadow edges crawl: snap the cascade projection to whole texels.
+Framebuffer incomplete: log glCheckFramebufferStatus and verify the format is colour-renderable.
+Only one instance appears: glVertexAttribDivisor or the instance count is missing.
+Uniform location is -1: the name is wrong or the compiler removed an unused uniform.
+ASTC upload fails: check extension support and that the size is
+  ceil(width/blockW) * ceil(height/blockH) * 16 bytes.
+Compute output is stale: add the matching glMemoryBarrier before reading it.
+Hitch on first appearance of an effect: warm its shader and textures during loading.
+Regular stutter: log garbage collection counts and remove per-frame allocation.
+Frame rate sits near 30: check for frames just over 16.67 ms that miss the display deadline.
+Physics explodes: look for division by zero, non-finite values and too large a time step.
+Car shakes at rest: check suspension damping and the low-speed tyre model.
+Tilt steering reversed in one orientation: remap the sensor axes by display rotation.
+Throttle stays on: handle ACTION_CANCEL and ACTION_POINTER_UP.
+Audio crackles: the buffer underruns; enlarge it and remove work from the audio thread.
+Update install refused: the signing key differs, or the version code is lower than installed.
+Install fails when targeting API 30 or later: check that resources.arsc is stored
+  uncompressed and aligned to 4 bytes.
+Signature invalid: zipalign must run before apksigner, with no edits afterwards.
+ClassNotFoundException at launch: compare the manifest class name with the classes in the dex.
+Sky shows colour bands: add dithering before the 8-bit output.
+Glass and smoke sort wrongly: draw them after opaque objects, ordered back to front.
+Mirror shows the wrong side: flip the mirror image horizontally.
+Car sinks into the road: check suspension ray length, wheel radius and ride height.
+Replay drifts from the race: correct from snapshots and check event order.
+Lap not counted: a checkpoint was missed or misordered; draw checkpoints in a debug view.
+State lost after leaving the app: save in onPause and do not rely on later callbacks.
+
+=== APPENDIX F: BLUEPRINT ITEM TO WORK ORDER MAP ===
+E-001: F-009, F-016
+E-002: F-002, F-017, F-019, F-020, F-021
+E-003: F-023
+E-004: F-026, F-034, F-055
+E-005: F-026, F-033, F-056
+E-006: F-054
+E-007: F-057
+E-008: F-028
+E-009: F-029, F-047
+E-010: F-002, F-027
+E-011: F-032, F-052
+E-012: F-031, F-052
+E-013: F-048
+E-014: F-049, F-059
+E-015: F-029, F-035, F-047, F-052
+E-016: F-036, F-037, F-038
+E-017: F-058
+E-018: F-002, F-012, F-016
+E-019: F-016
+E-020: F-060
+E-021: F-018
+E-022: F-005
+E-023: F-038, F-045, F-084
+E-024: F-081
+E-025: F-006, F-061
+E-026: F-062
+E-027: F-011
+E-028: F-065
+E-029: F-068
+E-030: F-068
+E-031: F-068
+E-032: F-068, F-087
+E-033: F-068
+E-034: F-049, F-080
+E-035: F-081
+E-036: F-010
+E-037: F-010
+E-038: F-014, F-079
+E-039: F-079
+E-040: F-079
+E-041: F-080
+E-042: F-080
+E-043: F-076
+E-044: F-077
+E-045: F-078
+E-046: F-021, F-025
+E-047: F-042, F-043
+E-048: F-030
+E-049: F-080
+E-050: F-080
+E-051: F-012, F-065
+E-052: F-022
+E-053: F-022
+E-054: F-022
+E-055: F-014
+E-056: F-014
+E-057: F-059
+E-058: F-013, F-061
+E-059: F-013
+E-060: F-013, F-025
+E-061: F-068
+E-062: F-074
+E-063: F-011, F-066
+E-064: F-066
+E-065: F-066
+E-066: F-066
+E-067: F-066
+E-068: F-063
+E-069: F-025, F-063
+E-070: F-011, F-068
+E-071: F-069
+E-072: F-069
+E-073: F-036, F-070
+E-074: F-040, F-042, F-070
+E-075: F-020, F-041
+E-076: F-041, F-070
+E-077: F-067
+E-078: F-067
+E-079: F-067
+E-080: F-067
+E-081: F-010, F-071
+E-082: F-075
+E-083: F-015
+E-084: F-015
+E-085: F-015
+E-086: F-015, F-024
+E-087: F-044, F-075
+E-088: F-030, F-033, F-034
+E-089: F-039
+E-090: F-044
+E-091: F-074
+E-092: F-074
+E-093: F-074
+E-094: F-079
+E-095: F-079
+E-096: F-079
+E-097: F-074
+E-098: F-074
+E-099: F-072
+E-100: F-051, F-073
+E-101: F-062
+E-102: F-062
+E-103: F-063
+E-104: F-012, F-063
+E-105: F-064
+E-106: F-043, F-077
+E-107: F-067
+E-108: F-063
+E-109: F-071
+E-110: F-063, F-066, F-067
+
+=== APPENDIX G: TERMS ===
+ASTC: a block-based compressed texture format with selectable block sizes.
+Accumulator: stored leftover time that drives fixed simulation steps.
+Albedo: the base colour of a surface without lighting.
+Aliasing: errors caused by sampling detail too coarsely.
+Alpha testing: discarding pixels below an opacity threshold.
+Ambient occlusion: darkening where surroundings block indirect light.
+Anisotropic filtering: sharper texture sampling on surfaces seen at a shallow angle.
+Anti-aliasing: smoothing of jagged or flickering edges.
+BRDF: the function describing how a surface reflects light.
+BVH: a tree of bounding boxes that speeds up ray tests.
+Back-face culling: skipping triangles that face away from the camera.
+Bias: a small offset that prevents false shadowing.
+Bloom: a glow spread from very bright pixels.
+Bounding box: a simple box that fully contains an object.
+Broad phase: a quick first check that rejects distant collision pairs.
+Cascade: one of several shadow maps covering increasing distances.
+Chicane: a tight sequence of corners in opposite directions.
+Clear coat: a transparent glossy layer above a base material.
+Compute shader: a GPU program for general work outside the drawing pipeline.
+Cube map: six square images covering every direction.
+Culling: skipping objects that cannot be seen.
+Delta time: the time covered by one update.
+Depth buffer: per-pixel distance used to hide farther surfaces.
+Depth test: keeping only the nearest surface at each pixel.
+Dithering: patterned noise that hides banding or blends detail levels.
+Downforce: aerodynamic force pressing the car onto the road.
+Draw call: one request from the CPU to the GPU to render geometry.
+Emissive: light a material appears to give off by itself.
+Exposure: the brightness scaling applied before tone mapping.
+FXAA: a fast anti-aliasing filter applied to the finished image.
+Fragment shader: the GPU program that computes each pixel colour.
+Framebuffer: the set of images a render pass writes into.
+Fresnel effect: reflection growing stronger at grazing angles.
+Froxel: a small cell of the view volume used for volumetric lighting.
+Frustum: the pyramid-shaped volume visible to a camera.
+G-buffer: images holding surface data for later lighting.
+HDR: a range of brightness larger than the display can show directly.
+Hysteresis: different thresholds for switching up and down to stop flicker.
+Image-based lighting: lighting taken from an environment picture.
+Impostor: a flat picture standing in for a distant model.
+Index buffer: the list telling the GPU which vertices form each triangle.
+Inertia tensor: a body's resistance to rotation about each axis.
+Instancing: drawing many copies of a mesh in one call.
+Interpolation: computing values between two known states.
+Irradiance: the light arriving at a surface from all directions.
+Jitter: a small deliberate offset that changes between frames.
+Kerb: the raised striped edge at a corner.
+LOD: a simpler version of a model used when it appears small.
+LUT: a lookup table that maps input values to output values.
+Latency: the delay between an input and its visible result.
+Lightmap: a texture storing precomputed light on a surface.
+MSAA: anti-aliasing that samples triangle coverage several times per pixel.
+Manifest: the file declaring an Android app's components and needs.
+Mask: data that selects where an effect or colour applies.
+Mipmap: progressively smaller copies of a texture.
+Motion vector: how far a pixel moved since the previous frame.
+Normal map: a texture that changes surface direction for lighting.
+Occluder: an object that hides or shades something else.
+Overdraw: shading the same pixel several times in one frame.
+Oversteer: the rear tyres slide first and the car rotates too much.
+PBR: shading based on physically motivated material values.
+PCF: averaging several shadow comparisons to soften edges.
+Parallax: near objects shifting against far ones as the view moves.
+Path tracing: estimating light by following random ray paths.
+Penumbra: the soft outer part of a shadow.
+Percentile: the value below which a given share of samples fall.
+Phase function: how light scatters by angle inside a medium.
+Pivot: the point a part rotates around.
+Probe: a stored sample of surrounding light at one position.
+Quaternion: a four-number representation of rotation.
+Rasterisation: converting triangles into pixels.
+Ray marching: advancing along a ray in small steps.
+Ray tracing: finding what a ray hits in a scene.
+Render scale: the fraction of native resolution used for the 3D image.
+Restitution: how much speed is returned after an impact.
+Roughness: how blurred a surface's reflections are.
+Scissor test: limiting drawing to a rectangle of the screen.
+Screen-space effect: an effect computed from the images already rendered.
+Shader variant: one compiled form of a shader with particular options.
+Shadow acne: false self-shadowing caused by limited depth precision.
+Slip angle: the angle between wheel heading and its travel direction.
+Slip ratio: the difference between wheel rotation speed and road speed.
+Slipstream: the low-drag region behind a moving car.
+Snapshot: a copy of the simulation state at one instant.
+Spherical harmonics: a compact way to store smooth directional light.
+Spline: a smooth curve defined by control points.
+TAA: anti-aliasing that reuses samples from earlier frames.
+Tangent space: coordinates aligned with a surface, used by normal maps.
+Thermal throttling: lowering processor speed to control heat.
+Tile-based GPU: a GPU that renders the screen in small tiles.
+Tone mapping: compressing high dynamic range light into display range.
+Understeer: the front tyres slide first and the turn widens.
+Uniform buffer: a block of shader constants shared by many draws.
+Vertex attribute: per-vertex data such as position or normal.
+Vertex shader: the GPU program that positions each vertex.
+Vsync: matching frame presentation to the display refresh.
+Winding: the order of a triangle's vertices as seen on screen.
+World space: the shared coordinate system of the whole scene.
+Z-fighting: flicker between surfaces at nearly equal depth.
+sRGB: the standard encoding used for colour images and displays.
+
+=== APPENDIX H: CHECKLIST ===
+[ ] F-001 Audit the project and report the facts
+[ ] F-002 Move the race scene to OpenGL ES 3
+[ ] F-003 Keep the build reproducible
+[ ] F-004 Create a report channel the agent can read
+[ ] F-005 Add frame timing, an overlay and a benchmark
+[ ] F-006 Separate simulation from drawing
+[ ] F-007 Survive the Android graphics lifecycle
+[ ] F-008 Build the shader system
+[ ] F-009 Define a mesh format, loader and generators
+[ ] F-010 Build the 3D camera rig
+[ ] F-011 Generate the track mesh from one spline
+[ ] F-012 Build three original car bodies
+[ ] F-013 Model wheels, suspension and brakes
+[ ] F-014 Build the cockpit and steering wheel
+[ ] F-015 Build barriers, stands, garages and paddock
+[ ] F-016 Add instancing, levels of detail and culling
+[ ] F-017 Write the texture generator
+[ ] F-018 Set up the ASTC compression pipeline
+[ ] F-019 Implement the PBR material system
+[ ] F-020 Create the road surface materials
+[ ] F-021 Create kerb, gravel, grass and concrete materials
+[ ] F-022 Add liveries, numbers and paint finishes
+[ ] F-023 Add clear coat to car paint
+[ ] F-024 Make original sponsors and signage
+[ ] F-025 Add decals for marks and damage
+[ ] F-026 Light in HDR and tone map once
+[ ] F-027 Add cascaded sun shadow maps
+[ ] F-028 Filter soft shadows
+[ ] F-029 Add contact shadows
+[ ] F-030 Create the sky and environment lighting
+[ ] F-031 Place reflection probes
+[ ] F-032 Bake lightmaps and light probes
+[ ] F-033 Define day, sunset and night
+[ ] F-034 Light the night race
+[ ] F-035 Add ambient occlusion
+[ ] F-036 Add distance and height fog
+[ ] F-037 Ray march volumetric light
+[ ] F-038 Add light-cone geometry
+[ ] F-039 Move the clouds
+[ ] F-040 Render rain
+[ ] F-041 Render a wet road and drying line
+[ ] F-042 Add tyre spray
+[ ] F-043 Build the pooled particle system
+[ ] F-044 Animate flags, banners and trees
+[ ] F-045 Define ray-tracing scope and settings
+[ ] F-046 Write and test ray intersection routines
+[ ] F-047 Ray trace grounding under cars
+[ ] F-048 March screen-space reflections
+[ ] F-049 Trace showroom and garage reflections
+[ ] F-050 Build a bounding volume hierarchy
+[ ] F-051 Add a photo mode path tracer
+[ ] F-052 Write the lightmap and probe baker
+[ ] F-053 Build the post-processing framework
+[ ] F-054 Add anti-aliasing
+[ ] F-055 Add bloom
+[ ] F-056 Add colour grading
+[ ] F-057 Add motion blur
+[ ] F-058 Add depth of field
+[ ] F-059 Render mirrors and planar reflections
+[ ] F-060 Add dynamic resolution
+[ ] F-061 Implement 3D vehicle physics
+[ ] F-062 Resolve collisions in 3D
+[ ] F-063 Model damage and four severity levels
+[ ] F-064 Detach parts and simulate debris
+[ ] F-065 Drive the AI opponents in 3D
+[ ] F-066 Simulate tyres, fuel and pit stops
+[ ] F-067 Centralise race control
+[ ] F-068 Time laps, rank cars and apply penalties
+[ ] F-069 Add the overtake wing and slipstream
+[ ] F-070 Run one weather and grip model
+[ ] F-071 Place broadcast and crash cameras
+[ ] F-072 Build the replay system
+[ ] F-073 Build photo mode
+[ ] F-074 Stage introduction, grid, podium and trophy
+[ ] F-075 Animate spectators and marshals
+[ ] F-076 Synthesize the engine sound
+[ ] F-077 Add surface, tyre and impact sounds
+[ ] F-078 Add music and the mixer
+[ ] F-079 Draw the HUD and minimap over 3D
+[ ] F-080 Build menus and race flow
+[ ] F-081 Add touch and tilt controls
+[ ] F-082 Support controller, keyboard and mouse
+[ ] F-083 Handle fullscreen, orientation and windows
+[ ] F-084 Define graphics presets
+[ ] F-085 Profile CPU and GPU
+[ ] F-086 Manage heat, battery and memory
+[ ] F-087 Protect save data
+[ ] F-088 Automate tests
+[ ] F-089 Keep tracker, documents and history honest
+[ ] F-090 Release and hand over
+
+END OF FILE ============================================

@@ -1,0 +1,1478 @@
+INSTRUCTIONS
+E.D.C.M. = Essay, Development, Coding, Mobile: the blueprint (what).
+C.T.F.A.I. = Coding Tutorial for Artificial Intelligence: the method (how).
+Read both parts fully before writing code. Cite items as E-001 to E-110 and C-001 to C-101.
+
+PART 1: E.D.C.M. (WHAT TO BUILD)
+
+PRODUCT DEFINITION
+An original open-wheel junior-formula racing game for Android tablets, inspired by F2-style racing, with fictional cars, teams, drivers, circuit and sponsors. Reference device: Xiaomi Pad 6. It is single player and works offline. All 110 requirements below are in scope.
+
+CORE LOOP
+Choose car, livery, number, weather, time of day, laps and difficulty. Watch or skip the introduction. Run the optional formation lap. Start from the grid. Race using tyres, fuel, overtaking aids and pit strategy while race control manages incidents. Finish, review results, replay, celebrate and save records.
+
+DESIGN RULES
+1. Physics and race rules are authoritative; visuals and audio only report them.
+2. Player and AI obey the same rules.
+3. Every warning or penalty is explained on screen.
+4. Colour is never the only carrier of information.
+5. Every camera shake, blur, flash and vibration effect can be reduced or disabled.
+6. Numeric thresholds are data values, tuned by testing.
+
+UNITS
+Metres, seconds, kilograms and newtons internally. Speed is converted only for display.
+
+REQUIREMENTS
+
+E-001. Procedural instancing
+Requirement: Draw repeated objects (cones, barriers, fence posts, tyre stacks, seats, trees, lamp posts) with GPU instancing. Generate placement from track spline data with a fixed seed so every launch gives the same layout. Vary scale, rotation and tint per instance. Keep instances out of the racing surface and pit lane.
+Acceptance: Thousands of repeated props render in grouped draw calls and placement is identical between runs.
+Test: Capture draw calls with instancing on and off; relaunch twice and compare prop positions.
+
+E-002. PBR textures
+Requirement: Use a metallic-roughness workflow for cars, track and buildings with base colour, normal, and a packed occlusion-roughness-metallic map. Colour maps are sRGB; data maps are linear. Keep a consistent texel density, with the highest budget on the player car, cockpit and asphalt.
+Acceptance: Materials respond correctly under day, sunset and night lighting with no baked highlights in base colour.
+Test: Orbit a test car and wall under each lighting setup; inspect each map channel in a debug view.
+
+E-003. Clear coat
+Requirement: Car paint uses a second specular layer above the base layer, with its own strength and roughness. The layer reflects probes and sun highlights. Offer it on the player car at all presets where cost allows and simplify it on distant opponents. Dirt, scratches and damage reduce coat gloss locally.
+Acceptance: Glossy finishes show a distinct top reflection over the base paint; matte finishes show none.
+Test: Compare gloss and matte samples side by side; damage one panel and confirm its gloss drops.
+
+E-004. Emissive bloom
+Requirement: Brake glow, rain lights, pit signals, floodlights, screens and sparks use emissive values that feed a threshold-based bloom. Use a downsample and upsample chain rather than large single blurs. Daylight surfaces such as white kerbs must not bloom. Bloom intensity is set by preset and can be switched off.
+Acceptance: Only intended light sources glow and the HUD is never blurred.
+Test: Brake hard at night and at noon; confirm kerbs stay sharp while discs and lamps glow.
+
+E-005. Color grading
+Requirement: Apply tone mapping followed by a lookup-table grade, with separate grades for day, sunset, night and rain. Blend grades when conditions change. Keep flag colours, tyre compound colours and HUD warnings distinguishable in every grade, and never rely on grading to hide lighting faults.
+Acceptance: Each environment has a distinct mood and transitions occur without visible jumps.
+Test: Toggle weather and time mid-session; check flag and compound colours in each grade.
+
+E-006. Temporal anti-aliasing
+Requirement: Use jittered projection with motion vectors and history clamping to reduce edge shimmer on fences, wires and kerbs. Reset history on camera cuts, replay jumps and resolution changes that would ghost. Provide a cheaper fallback anti-aliasing option.
+Acceptance: Thin geometry is stable at speed with no obvious trails behind cars or wheels.
+Test: Drive past fences at speed, cut cameras, and inspect frames for ghost trails.
+
+E-007. Motion blur
+Requirement: Add camera and per-object blur scaled by real velocity. Keep the cockpit, steering wheel, HUD and mirrors frames sharp. Limit blur length so corners remain readable. Provide an on/off toggle and disable it automatically on the lowest preset and in photo mode unless chosen there.
+Acceptance: Speed is conveyed without hiding braking markers, and the toggle takes effect immediately.
+Test: Record a high-speed pass with blur on and off; confirm the wheel display stays sharp.
+
+E-008. Soft shadows
+Requirement: Filter sun and floodlight shadow edges with a percentage-closer method using a small sample count. Penumbra width follows the preset. Avoid noisy patterns that crawl while driving. Night tracks limit the number of shadow-casting lights and use baked results for static fixtures.
+Acceptance: Shadow edges are smooth, stable and free of obvious banding at racing camera distance.
+Test: Drive under gantries and between floodlights; watch edges for crawling noise.
+
+E-009. Contact shadows
+Requirement: Add short-range grounding shadows under tyres, floor, wings, pit equipment and crew. Use a screen-space trace or a projected blob on lower presets. The effect must fade when a car leaves the ground or a part detaches, following that part.
+Acceptance: Cars never appear to float, including over kerbs and during airborne impacts.
+Test: Inspect tyres over kerbs and during a jump; grounding must fade when wheels lift.
+
+E-010. Shadow maps
+Requirement: Use cascaded shadow maps for the sun, with the nearest cascade reserved for the player car and cockpit. Set cascade distances and resolution per preset. Apply depth and normal bias to prevent acne and detachment. Exclude tiny props from distant cascades.
+Acceptance: Real-time shadows follow moving cars and switch cascades without distracting seams.
+Test: Show cascade colours in debug view and drive a full lap looking for seams.
+
+E-011. Baked lightmaps
+Requirement: Bake indirect light for static track, grandstands, garages and paddock. Produce separate sets for day, sunset and night. Verify second UVs have adequate padding. Dynamic cars sample light probes so they match the baked surroundings. Do not bake movable barriers or debris.
+Acceptance: Static scenes show bounce light with no seams, leaks or black patches.
+Test: Toggle real-time lights off to inspect baked data alone for leaks and seams.
+
+E-012. Reflection probes
+Requirement: Place probes around the circuit, pit lane and garages for each lighting setup. Blend between neighbouring probes as cars move. Use box projection in enclosed garages. Prefilter by roughness. Update in real time only when a preset permits and spread updates over several frames.
+Acceptance: Paint and visors reflect believable surroundings without popping.
+Test: Pass a chrome test sphere along the pit lane and watch for sudden probe changes.
+
+E-013. Screen-space reflections
+Requirement: Trace reflections on wet asphalt and glossy surfaces at reduced resolution, with temporal filtering. Fade near screen edges and fall back to probes when a ray misses. Enable only on presets with enough GPU margin.
+Acceptance: Wet surfaces reflect cars and lights without hard cut-off edges.
+Test: Drive behind a car in heavy rain and check reflections at the screen edges.
+
+E-014. Planar reflections
+Requirement: Use mirrored rendering only for surfaces that need exact reflections, such as a polished garage floor or a showroom turntable in car selection. Render at reduced resolution with a restricted layer list. Never run several planar views during a race.
+Acceptance: Showroom reflections align with the car and are disabled where probes suffice.
+Test: Move the showroom camera low and verify reflected geometry matches the model.
+
+E-015. Ambient occlusion
+Requirement: Apply half-resolution screen-space occlusion for cockpit crevices, wheel arches, suspension and buildings, combined with baked occlusion maps. Keep radius physically plausible and remove halos around the car silhouette. Turn off on the lowest preset.
+Acceptance: Depth between parts is readable and no dark outline follows the car.
+Test: Compare with occlusion disabled; reject halos and crushed black cockpit areas.
+
+E-016. Volumetric lights
+Requirement: Render light shafts and haze for night floodlights, sunset sun and rain spray using low-resolution ray marching or cone meshes. Cap the number of volumes. Visibility of braking points must remain intact.
+Acceptance: Atmosphere is visible on higher presets and performance stays inside the frame budget.
+Test: Approach each braking marker at night with volumetrics at maximum.
+
+E-017. Depth of field
+Requirement: Use it only in menus, car selection, pre-race introductions, podium, replays and photo mode. Never apply it to the driving view. Photo mode exposes focus distance and blur strength with a tap-to-focus control.
+Acceptance: Subjects are sharp, backgrounds blur smoothly and gameplay views stay fully focused.
+Test: Scrub focus in photo mode, then resume and confirm blur is fully off.
+
+E-018. Level of detail
+Requirement: Give cars, buildings, crowds and vegetation several mesh levels plus impostors where suitable. Switch by screen size with hysteresis or dithered fade. Keep silhouettes of wings and wheels. The player car always uses the highest level, and damage state is preserved across levels.
+Acceptance: Triangle count falls with distance with no distracting popping.
+Test: Force each level in debug view, then drive away and back watching transitions.
+
+E-019. Occlusion culling
+Requirement: Skip rendering of objects hidden behind grandstands, garages and terrain using baked visibility cells or an equivalent system. Combine with frustum culling. Mirrors, replay cameras and photo mode need their own correct visibility tests.
+Acceptance: Hidden geometry is not submitted and nothing vanishes from any camera.
+Test: Freeze culling in debug view and fly the camera to inspect what was removed.
+
+E-020. Dynamic resolution
+Requirement: Scale the three-dimensional render resolution from measured GPU frame time between a preset minimum and maximum. Change in small steps with smoothing to avoid oscillation. The HUD and menus render at native resolution.
+Acceptance: Heavy scenes hold the frame target and text stays crisp.
+Test: Raise load with a full grid and rain; log scale changes against GPU time.
+
+E-021. ASTC texture compression
+Requirement: Compress textures with ASTC, choosing block sizes by content: smaller blocks for normals, liveries and UI, larger blocks for distant scenery. Generate mipmaps for world textures. Keep lossless sources outside the build.
+Acceptance: No uncompressed world textures ship and visual artefacts are not apparent in normal views.
+Test: Run the texture report and inspect normals and liveries at closest camera distance.
+
+E-022. 60 FPS target
+Requirement: The race must sustain 60 frames per second on the reference tablet with a full grid at the default preset, a budget of 16.67 ms per frame. Physics runs at a fixed step independent of rendering. Test starts, rain and multi-car crashes as worst cases.
+Acceptance: A measured race shows frame times within budget for nearly all frames.
+Test: Script a 22-second-or-longer stress segment and compare percentile frame times across builds.
+
+E-023. Graphics presets
+Requirement: Provide Low, Medium, High, Ultra and Custom. Each preset lists exact values for resolution scale, shadows, reflections, post effects, particles, crowd density, draw distance and frame cap. Pick a default from detected hardware and let the player override it.
+Acceptance: Changing preset applies visibly, persists after restart and never alters physics.
+Test: Cycle all presets twice, restart, and check the stored values and identical lap physics.
+
+E-024. Touch and tilt steering
+Requirement: Offer virtual steering controls and tilt steering, with throttle and brake zones, sensitivity, dead zone, inversion, calibration and layout editing. Smooth sensor noise without adding noticeable delay. Include optional steering, braking and traction assists.
+Acceptance: Both schemes complete a lap, support simultaneous inputs and recalibrate from the pause menu.
+Test: Lap with each scheme in both orientations while holding brake and steering together.
+
+E-025. Car physics
+Requirement: Model mass, centre of gravity, four wheels, suspension springs and dampers, tyre longitudinal and lateral grip with combined slip, engine torque curve, gears, braking, drag and downforce. Downforce rises with speed. Keep all tuning values in data files, not scattered constants.
+Acceptance: The car accelerates, brakes, corners, understeers and oversteers consistently at any display frame rate.
+Test: Repeat a scripted input run at different frame caps and compare the trajectory.
+
+E-026. Collision physics
+Requirement: Use simplified compound colliders for cars and continuous collision detection at racing speed. Define surface materials for barriers, tyre walls, gravel, grass and kerbs with distinct friction and restitution. Prevent tunnelling, jitter and launch from tiny seams.
+Acceptance: High-speed hits resolve stably and no car passes through a wall.
+Test: Fire test cars at every barrier type across a range of speeds and angles.
+
+E-027. One playable track
+Requirement: Build one complete original closed circuit with a long straight, heavy braking zone, slow hairpin, fast sweepers and a chicane. Include racing line data, sector boundaries, grid slots, pit entry and exit, run-off and barriers. It must not copy a real circuit layout.
+Acceptance: A player and all opponents can finish a full race without gaps, soft locks or shortcuts that go unpunished.
+Test: Drive the circuit both legally and with every plausible shortcut.
+
+E-028. AI opponents
+Requirement: Opponents follow a racing line with a speed profile, choose overtaking and defending lanes, avoid collisions, react to flags, weather, tyre wear and damage, and make pit stops. Offer difficulty levels. Avoid obvious rubber-banding and never let them ignore physics limits.
+Acceptance: A full field completes races, passes slower cars and varies lap times believably.
+Test: Run many seeded AI races and log stalls, collisions, pit failures and lap spread.
+
+E-029. Lap timer
+Requirement: Time the current lap, last lap, three sectors and total race from the fixed simulation clock. Display to thousandths of a second. Pausing freezes all timers. Mark laps invalid after track-limit breaches.
+Acceptance: Timing is identical at different frame rates and matches replay data.
+Test: Compare recorded times with simulation tick counts after several pauses.
+
+E-030. Lap counter
+Requirement: Count a lap only when ordered checkpoints are crossed in the correct direction. Reversing over the line must not add laps. Show current and total laps and announce the final lap.
+Acceptance: Shortcuts, reversing and resets cannot produce false laps.
+Test: Cross the line backwards and reset near checkpoints; the count must stay correct.
+
+E-031. Race position indicator
+Requirement: Rank cars by completed laps, then distance along the track spline, then finishing order once classified. Show position and field size, plus gaps to the car ahead and behind. Retired cars move to the bottom.
+Acceptance: Positions stay correct during overtakes, pit stops and lapped traffic.
+Test: Script overtakes, lapping and pit stops and compare ranking with true distance.
+
+E-032. Best lap saving
+Requirement: Store best valid lap and sectors per track, car class and weather category, with date and assist settings. Write atomically and keep a backup. Never save laps affected by penalties or resets.
+Acceptance: Records survive restarts and updates and only improve with valid laps.
+Test: Set a record, force close, relaunch, then try to save an invalid lap.
+
+E-033. Countdown start
+Requirement: Show a sequence of start lights with sound and a randomised short hold before lights out. Lock cars while holding brake and allow throttle preparation. Detect early movement and apply a jump-start penalty. Pausing suspends the sequence safely.
+Acceptance: All cars release at the same simulation instant and early starts are penalised.
+Test: Release throttle early and late and confirm only early movement is penalised.
+
+E-034. Car selection
+Requirement: Present each car in a rotating showroom with name, livery, number and performance bars taken from real tuning data. Support swipe and controller navigation and remember the last choice.
+Acceptance: The chosen car, colours and number appear unchanged in the race.
+Test: Select each car and compare in-race livery, number and tuning data.
+
+E-035. Car reset button
+Requirement: Return a stuck or overturned car to a safe point on the track, facing forward with low speed. Require a short hold, apply a time cost and cooldown, and wait for clear space. Reset must not repair damage or advance race distance.
+Acceptance: Reset recovers from any trap without creating an advantage or a collision.
+Test: Flip the car in several places, including beside traffic and in the pit lane.
+
+E-036. Camera modes
+Requirement: Provide chase near, chase far, cockpit, nose, T-cam and broadcast views with smooth switching from a touch button or controller. Adjust field of view and prevent cameras entering walls. Remember the preference.
+Acceptance: Every mode is usable for a full lap with no clipping or lost car.
+Test: Lap once per view and collide with walls while each is active.
+
+E-037. Screen shake
+Requirement: Drive small shake from kerbs, rumble strips, gravel, speed and impacts, scaled by force. Provide an intensity slider down to zero for comfort. Do not shake HUD text.
+Acceptance: Shake communicates surface and impact and stops completely at zero.
+Test: Set intensity to zero and hit kerbs and barriers; the camera must not move.
+
+E-038. HUD
+Requirement: Show position, lap, timers, speed, gear, tyre compound and wear, fuel, damage, DRS state, flags and messages. Respect display insets and keep the centre clear. Allow opacity, scale and element visibility changes.
+Acceptance: All information is legible on an 11-inch 16:10 screen without covering the driving line.
+Test: Check the longest possible names and values with maximum font scale.
+
+E-039. Speedometer
+Requirement: Display speed in km/h or mph with gear and RPM shift lights, driven by simulation values. Smooth only the visual needle or bar, never the underlying number beyond readability.
+Acceptance: Readout matches vehicle velocity and unit changes apply at once.
+Test: Compare the readout with position change per second in a debug overlay.
+
+E-040. Minimap
+Requirement: Draw the circuit from track spline data with markers for the player, opponents, safety car and yellow sectors. Distinguish the player by shape as well as colour. Offer fixed or rotating orientation.
+Acceptance: Markers correspond to true positions and remain readable over bright scenes.
+Test: Overlay markers on a top-down debug view and compare during a safety car.
+
+E-041. Results screen
+Requirement: Show classification, total times, gaps, best laps, penalties, pit stops, retirements and new records. Offer replay, rematch and main menu actions. Save results before presenting animations.
+Acceptance: Data agrees with race timing and closing the app here loses nothing.
+Test: Force penalties, retirements and ties and check the classification order.
+
+E-042. Loading screen
+Requirement: Show real progress from asynchronous loading, the track name and a rotating driving tip. Keep animation responsive and handle failures with a readable message and retry.
+Acceptance: The screen never appears frozen and leads only to a fully ready scene.
+Test: Simulate a slow load and a missing asset and confirm progress and retry.
+
+E-043. Engine sounds
+Requirement: Blend looped samples or synthesis by RPM and throttle load, with gear shifts, limiter and off-throttle notes. Position opponent audio in space with distance falloff and Doppler. Limit voices by priority.
+Acceptance: Pitch follows revs without clicks and nearby cars are locatable by ear.
+Test: Sweep revs on each gear and add a full grid to test voice limiting.
+
+E-044. Tire sounds
+Requirement: Vary scrub, squeal, lock-up, kerb, gravel, grass and wet spray sounds by slip, load and surface. Crossfade between states to avoid chatter.
+Acceptance: The player can hear the grip limit and surface changes.
+Test: Drive across every surface and lock brakes to hear each transition.
+
+E-045. Music
+Requirement: Provide original or properly licensed menu, results and podium tracks, with optional race music. Separate volume sliders for music, effects, engine and voice. Duck music under key messages and respond to audio focus changes.
+Acceptance: Music loops cleanly, honours sliders and pauses when another app takes focus.
+Test: Switch audio devices and receive an interruption while music plays.
+
+E-046. Skid marks
+Requirement: Generate ribbon decals from wheels exceeding slip thresholds, matched to surface height. Fade by age and cap total segments with a pooled ring buffer. Reduce visibility and persistence on wet surfaces.
+Acceptance: Marks follow tyre paths and memory use stays bounded over long races.
+Test: Run a long endurance race and check the segment count stops at the cap.
+
+E-047. Tire smoke
+Requirement: Emit pooled particles from locked, spinning or sliding tyres, with density based on slip energy. Use soft particles and limit overdraw. Replace dry smoke with spray on wet asphalt.
+Acceptance: Smoke begins and ends with slip and does not cause frame spikes.
+Test: Perform a burnout and a slide, dry and wet, while watching overdraw.
+
+E-048. Skybox
+Requirement: Provide high-range sky textures or a procedural sky for each time of day, matched to sun direction and ambient light. Hide seams and poles and blend under weather changes.
+Acceptance: Sky, shadows and reflections agree in colour and light direction.
+Test: Rotate the camera fully in each setup and look for seams or mismatched sun.
+
+E-049. Main menu
+Requirement: Offer Race, Time Trial, Garage, Records, Replays, Settings and Quit with large touch targets and controller focus order. Show the selected car in the background. Back navigation behaves predictably.
+Acceptance: Every screen is reachable and leaves no dead end.
+Test: Navigate every button with touch, then with controller only, including back.
+
+E-050. Pause menu
+Requirement: Freeze simulation, timers, weather and effects. Offer resume, restart, settings, controls calibration, photo mode, replay and exit with confirmation. Resume with a brief countdown.
+Acceptance: Pausing changes no race state and backgrounding opens it automatically.
+Test: Pause during the countdown, a crash and a pit stop, then resume each.
+
+E-051. Multiple original F2-style car designs
+Requirement: Create at least three fictional open-wheel junior-formula designs with distinct noses, sidepods and wings. Use no real team, series, manufacturer or sponsor marks. Performance differences are declared in data and balanced.
+Acceptance: Each design is visually distinct and usable by both player and AI.
+Test: Place all designs in one scene and confirm identification from the chase camera.
+
+E-052. Customizable car liveries
+Requirement: Offer patterns with primary, secondary and accent colours using colour masks rather than duplicate textures. Preview live and save several slots. Prevent combinations that make HUD identification impossible.
+Acceptance: Liveries persist and appear in race, replay, photo and podium views.
+Test: Save, restart and view each slot in race, replay and podium.
+
+E-053. Customizable racing numbers
+Requirement: Allow numbers 1 to 99 with selectable font style and contrast outline, placed on nose and sidepods. Ensure no AI car duplicates the player number.
+Acceptance: The chosen number is readable and consistent everywhere.
+Test: Try 1, 99, empty input and a duplicate of an opponent number.
+
+E-054. Different car paint finishes
+Requirement: Provide gloss, matte, metallic, pearlescent and satin through material parameters. Finishes are cosmetic only and work with any colour and livery.
+Acceptance: Finishes are visibly different under track lighting.
+Test: View each finish under all lighting setups on light and dark colours.
+
+E-055. Detailed cockpit interiors
+Requirement: Model the wheel, display, switches, halo-style protection, mirrors, belts and driver arms and gloves. Keep near-plane clipping absent. The wheel display shows live gear, speed and alerts.
+Acceptance: Cockpit view is immersive, legible and unobstructed.
+Test: Look around at full steering lock and confirm no clipping through meshes.
+
+E-056. Animated steering wheels
+Requirement: Rotate the wheel and driver hands with processed steering input, using a believable visual lock range. Keep hands attached through full travel and show shift movements.
+Acceptance: Wheel direction and amount match the car with no hand separation.
+Test: Sweep the stick from lock to lock and watch hand attachment.
+
+E-057. Functional rear-view mirrors
+Requirement: Render rear views to low-resolution textures with a reduced layer set, updating alternately on lower presets. Images must be horizontally correct. Damaged or detached mirrors stop working.
+Acceptance: A following car appears on the correct side at the correct time.
+Test: Place a marker car left and right behind and verify mirror correctness.
+
+E-058. Animated suspension
+Requirement: Move wishbones, pushrods, wheels and uprights from the physics compression and steering values. Include body pitch and roll. Interpolate between physics steps.
+Acceptance: Wheel motion matches bumps and kerbs without parts separating while undamaged.
+Test: Drive over a single kerb in slow motion and compare each corner with physics values.
+
+E-059. Visible brake discs and calipers
+Requirement: Model discs and calipers behind each wheel. Discs rotate, calipers stay fixed to uprights. Heat from braking energy drives an emissive glow that cools over time.
+Acceptance: Glow appears after heavy braking and fades naturally.
+Test: Brake repeatedly, then coast, and observe heating and cooling.
+
+E-060. Tire wear visuals
+Requirement: Blend texture state from new to worn, grained and blistered according to tyre data, plus flat-spot indication and compound sidewall bands with letters for colour-blind clarity.
+Acceptance: Visual condition matches HUD wear and resets when tyres are changed.
+Test: Force new, worn and locked states and compare with HUD numbers.
+
+E-061. Standing race starts
+Requirement: Start from staggered grid slots with clutch or launch control handled by input or assist. Excess throttle causes wheelspin. Protect against first-metre collisions caused by physics initialisation.
+Acceptance: Starts are fair, controllable and stable with a full grid.
+Test: Start with full throttle, no throttle and assists on, with a full grid.
+
+E-062. Formation lap
+Requirement: Run an optional lap led at controlled speed with tyre warming, no overtaking and return to assigned slots. Allow skipping in settings, which places all cars on the grid.
+Acceptance: The order is preserved and the start sequence begins only when cars are settled.
+Test: Run and skip the formation lap and compare resulting grid order.
+
+E-063. Pit lane
+Requirement: Build entry, speed-limit lines, fast lane, pit boxes, exit and merge marking. Provide a limiter and detect speeding and unsafe release. AI must use it without blocking.
+Acceptance: Cars enter and leave safely and violations are penalised correctly.
+Test: Speed in the lane, cross the exit line and release into traffic deliberately.
+
+E-064. Pit stop system
+Requirement: Let the player request a stop and choose tyres, fuel and repairs. Stop in the box, animate crew and jacks, then release when clear. Duration is the sum of the selected jobs with some tasks in parallel.
+Acceptance: Chosen services are applied once and timing is shown.
+Test: Request combined repair, fuel and tyres, and cancel a request before entry.
+
+E-065. Tire compound selection
+Requirement: Offer soft, medium, hard, intermediate and wet compounds with data-defined grip, warm-up, wear and temperature windows. Enforce any dry-race compound rule only when enabled and explained.
+Acceptance: Selections measurably change lap time and durability.
+Test: Run identical stints on each compound in dry and wet conditions.
+
+E-066. Tire degradation
+Requirement: Accumulate wear and temperature per wheel from slip, load, braking and surface. Reduce grip progressively with a sharper drop near the end. Show state on HUD and allow a wear multiplier including off.
+Acceptance: Long stints become slower and new tyres restore performance.
+Test: Run a long stint with multipliers off, normal and high and compare lap times.
+
+E-067. Fuel management
+Requirement: Consume fuel by engine load and revs, with mass affecting acceleration and braking. Offer lean, standard and rich modes and a laps-remaining estimate. Never start with an impossible load by default.
+Acceptance: Fuel affects pace and running dry leads to a defined retirement.
+Test: Run each mode to empty and confirm the estimate and retirement behaviour.
+
+E-068. Mechanical damage
+Requirement: Track health for engine, gearbox, brakes, suspension, steering, radiator and aerodynamics from impacts, over-revving and overheating. Each fault has a specific, understandable effect and warning.
+Acceptance: Damaged systems change handling or power as documented.
+Test: Inject each fault through a debug menu and verify handling and warning.
+
+E-069. Vehicle damage visuals
+Requirement: Show scratches, dents, broken aero pieces, punctured tyres and fluid or smoke through mesh swaps, deformation masks and decals matched to damage state. Visual and physical state come from one data source.
+Acceptance: What the player sees always corresponds to what the car suffers.
+Test: Apply each damage state and verify mesh, decals and physics together.
+
+E-070. Track limits and penalties
+Requirement: Define legal track polygons and detect all wheels leaving them. Track advantage gained, issue warnings, then time penalties or drive-throughs. Do not penalise a car forced off or recovering slowly. Explain each penalty on screen.
+Acceptance: Cutting is punished consistently and honest mistakes are not over-penalised.
+Test: Cut every marked corner, then get pushed off and compare rulings.
+
+E-071. Fictional DRS-style overtaking system
+Requirement: Name it an original overtake wing. Allow activation in marked zones when within a set gap at detection, after an opening lap rule. Close on braking and disable in rain, yellows and safety car. AI obeys the same rules.
+Acceptance: Availability is clear on HUD and drag reduction is measurable.
+Test: Activate inside and outside zones, under rain and yellow, as player and AI.
+
+E-072. Slipstreaming
+Requirement: Reduce drag behind another car according to distance and lateral offset, and reduce downforce in turbulent air through corners. Apply to all cars symmetrically.
+Acceptance: Following gains straight-line speed and costs some corner grip.
+Test: Measure top speed alone and at several following distances.
+
+E-073. Weather conditions
+Requirement: Support clear, overcast, light rain and heavy rain with fog density, wind, air and track temperature. Allow fixed or changing weather with a seed and forecast.
+Acceptance: Selected weather affects visuals, sound, AI and grip together.
+Test: Start the same seed twice in each condition and compare the sequence.
+
+E-074. Dynamic rain
+Requirement: Change rain intensity over time, with camera-relative streaks, ripples, visor droplets and spray behind cars. Occlude rain inside garages. Scale particle counts by preset.
+Acceptance: Rain builds and fades smoothly and visibility stays playable.
+Test: Run a dry to heavy rain transition with a full field and particle overlay.
+
+E-075. Wet track surfaces
+Requirement: Represent wetness by track segment, darkening and increasing gloss, with puddles in low points and a drying line where cars run.
+Acceptance: Wet and dry areas are visible and match the physics values.
+Test: Show the wetness map in debug view and compare with what is drawn.
+
+E-076. Changing track grip
+Requirement: Combine rubber build-up, water depth, temperature and off-line debris into a grip multiplier per segment. Dry tyres lose heavily in water; wet tyres overheat on a dry surface.
+Acceptance: Racing line and tyre choice change as conditions evolve.
+Test: Time laps on and off line as water depth changes on each tyre.
+
+E-077. Safety car
+Requirement: Deploy for blocking or severe incidents. Catch the leader, set controlled pace, forbid overtaking, allow pit stops, announce withdrawal and restart at a defined line.
+Acceptance: The field queues without collisions and positions stay legal.
+Test: Stage a blockage and check queueing, pit entry, lapped cars and restart line.
+
+E-078. Virtual safety car
+Requirement: Impose a delta target speed everywhere without a physical car. Show delta on HUD, penalise sustained breaches and announce the end with a short notice.
+Acceptance: Gaps remain approximately preserved for compliant drivers.
+Test: Exceed and respect the delta and check gap changes across the period.
+
+E-079. Yellow flags
+Requirement: Raise sector yellows near stopped cars or debris. Require reduced speed and prohibit passing inside the sector, with green at exit. Double yellows demand readiness to stop.
+Acceptance: Flags appear and clear with the hazard and apply to AI equally.
+Test: Stop a car in each sector and confirm local flags and pass penalties.
+
+E-080. Checkered flag
+Requirement: Show it when the leader completes the set distance. Each remaining car finishes on next crossing. Lock the classification and start a cool-down sequence.
+Acceptance: No extra laps or late position changes occur.
+Test: Finish with lapped and retiring cars and verify the classification.
+
+E-081. Multiple camera viewpoints around the circuit
+Requirement: Place authored trackside, helicopter, pit and gantry cameras with trigger zones for replay and broadcast direction. Smooth tracking and zoom.
+Acceptance: Replays cover every corner with the subject in frame.
+Test: Play a full replay through every trigger zone and check framing.
+
+E-082. Animated spectators
+Requirement: Use instanced animated crowds or impostors with varied timing, reacting to starts, passes, crashes and finish. Density follows preset.
+Acceptance: Stands look alive without significant CPU cost.
+Test: Trigger passes and crashes and profile with densest crowd settings.
+
+E-083. Grandstands
+Requirement: Build modular stands with roofs, stairs, rails and seating placed at main straight and key corners, using shared materials and LODs.
+Acceptance: Stands frame the circuit and do not block braking sight lines.
+Test: View from cockpit at each braking point for blocked sight lines.
+
+E-084. Pit garages
+Requirement: Create numbered garages with tools, screens, tyre racks and crew areas, matched to team colours.
+Acceptance: The player box is identifiable and aligned with pit logic.
+Test: Enter every box and confirm alignment with the stop position.
+
+E-085. Paddock environment
+Requirement: Add original hospitality units, transporters, fences, walkways and service vehicles behind the garages, with simplified detail away from cameras.
+Acceptance: Paddock views look complete and cost little during racing.
+Test: Fly the photo camera behind garages to find holes and missing faces.
+
+E-086. Fictional sponsor advertising boards
+Requirement: Design invented brand names and logos on atlased boards and bridges. Avoid resemblance to real companies and keep them clear of braking markers.
+Acceptance: All branding is original and readable.
+Test: Review every board for unintended real brand likeness and legibility.
+
+E-087. Animated marshal flags
+Requirement: Animate marshals and flag panels at posts using the race-control state as the single source. Include green, yellow, blue, red and checkered.
+Acceptance: Trackside flags always match HUD flags.
+Test: Force each flag through race control and compare post with HUD.
+
+E-088. Day, sunset and night environments
+Requirement: Provide three lighting setups with sky, sun or floodlights, probes, lightmaps, grade and car lights. Keep markers visible at night.
+Acceptance: Each can be selected and raced at the frame target.
+Test: Race the same lap in all three setups and check marker visibility.
+
+E-089. Dynamic clouds
+Requirement: Move layered clouds by wind, change coverage with weather and soften sun intensity to match.
+Acceptance: Cloud changes correspond to lighting and rain onset.
+Test: Speed up weather time and compare cloud cover with light intensity.
+
+E-090. Trackside environmental animations
+Requirement: Animate flags, trees, screens, cranes and banners through shader or lightweight animation, affected by wind where sensible.
+Acceptance: Movement is visible, subtle and cheap when off screen.
+Test: Measure cost with animations on and off while facing away.
+
+E-091. Pre-race introduction
+Requirement: Show circuit flyover, weather, lap count and tyre choice summary, skippable with one tap.
+Acceptance: Introduction never delays a player who skips.
+Test: Skip at the first frame and watch in full; both must reach the grid.
+
+E-092. Starting grid presentation
+Requirement: Sweep the grid showing positions, names and numbers, then settle into the driving camera.
+Acceptance: Displayed order equals the physical grid.
+Test: Randomise grid order and compare the overlay with physical positions.
+
+E-093. Driver name and number display
+Requirement: Show the player name and AI fictional names above results, standings and optional world tags. Validate length and characters.
+Acceptance: Identity is consistent across all screens.
+Test: Use long, short and non-Latin names and check truncation.
+
+E-094. Race position notifications
+Requirement: Announce meaningful position changes, final lap and finish with brief, non-overlapping banners and optional sound.
+Acceptance: Messages are accurate and do not flicker during side-by-side racing.
+Test: Run side by side through several corners and count messages.
+
+E-095. Overtaking notifications
+Requirement: Confirm a pass only after a clear margin is held, excluding pit, retirement and reset changes.
+Acceptance: No false notification appears during repeated swapping.
+Test: Include a retirement and a pit stop ahead and confirm no pass message.
+
+E-096. Personal best lap celebration
+Requirement: On a valid new record show the improvement delta with a short sound and highlight, without covering the road.
+Acceptance: It triggers only for saved valid records.
+Test: Set a slower, equal, faster and invalid lap.
+
+E-097. Podium ceremony
+Requirement: Animate the top three drivers, flags of fictional teams, confetti and music, with skip.
+Acceptance: Order and liveries match classification.
+Test: Finish in each top-three place and as a retirement, then skip.
+
+E-098. Trophy presentation
+Requirement: Award an original trophy model by finishing place and record it in the garage.
+Acceptance: Trophies persist and are never duplicated by reloading.
+Test: Claim a trophy, restart during the ceremony and check for duplicates.
+
+E-099. Replay system
+Requirement: Record inputs plus periodic state snapshots, including weather, damage and debris events. Provide play, pause, speed, rewind, camera and driver selection, with bounded storage.
+Acceptance: Playback matches the race in order, timing and crashes.
+Test: Record a rain race with a multi-car crash and compare final replay order.
+
+E-100. Photo mode
+Requirement: Freeze the scene with free camera within limits, field of view, focus, exposure, filters and hidden HUD. Save images through Android media storage.
+Acceptance: A captured image appears in the gallery and exiting restores the exact state.
+Test: Save images in both orientations and verify hidden HUD and restored state.
+
+E-101. Realistic high-speed collision reactions and sudden vehicle deceleration
+Requirement: Compute impact impulse from relative velocity, mass and contact normal. Absorb energy through barrier type and crumple, then slow the car accordingly. Clamp solver extremes to prevent explosive launches.
+Acceptance: Head-on hits stop quickly and glancing hits scrub less speed.
+Test: Impact walls at several speeds and record deceleration values.
+
+E-102. Vehicle rotation, loss of control and post-impact physics
+Requirement: Apply off-centre impulses that produce yaw, pitch and roll. Damaged corners alter grip and steering afterwards. Let the car skid, spin and settle naturally, and restrict control when wheels leave the ground.
+Acceptance: Behaviour after contact follows the hit location and speed.
+Test: Strike front, side and rear corners and compare rotation direction.
+
+E-103. Suspension compression and damage during collisions
+Requirement: Track peak suspension travel and force per corner. Beyond thresholds bend geometry, shift toe and camber, lower ride height or break the corner.
+Acceptance: A hard kerb or wall hit leaves a consistent handling fault.
+Test: Hit kerbs progressively harder until a corner is damaged and then drive it.
+
+E-104. Detailed damage to front wings, rear wings, suspension, wheels and bodywork
+Requirement: Give each part its own health and hit volume. Wing loss reduces downforce at that end, punctures cut grip, bodywork damage raises drag.
+Acceptance: Each component can be damaged independently and verified.
+Test: Damage one component at a time and confirm no unrelated health changes.
+
+E-105. Detachable vehicle components and flying debris
+Requirement: Break wings, wheels and panels at thresholds, spawn pooled rigid bodies with inherited velocity, cap active pieces and put them to sleep or clear them by marshal state.
+Acceptance: Debris flies believably, affects cars fairly and never grows without limit.
+Test: Break many parts at once and verify the debris cap and cleanup.
+
+E-106. Crash effects including tire smoke, sparks, dust and impact sounds
+Requirement: Select effects by contact material and energy: sparks from metal and floor, dust from gravel, smoke from sliding tyres and layered impact audio.
+Acceptance: Effects match what was hit and remain within particle budget.
+Test: Hit each material and compare effect type with contact data.
+
+E-107. Race consequences including yellow flags, safety cars and virtual safety cars
+Requirement: Race control rates obstruction and danger, then chooses local yellow, virtual safety car or safety car. Escalate if new incidents occur and use hysteresis to avoid repeated toggling.
+Acceptance: Identical incidents produce identical rulings.
+Test: Replay one stored incident several times and compare race-control decisions.
+
+E-108. Four damage severity levels: minor, moderate, severe and critical
+Requirement: Define thresholds per part. Minor is cosmetic or slight loss, moderate clearly affects pace, severe requires a pit visit, critical ends the race. Store thresholds in data and allow reduced or visual-only settings.
+Acceptance: Tests reach all four levels and each has distinct effects.
+Test: Use a debug tool to apply impulses at each threshold boundary, below and above.
+
+E-109. Cinematic crash camera and replay system for major collisions
+Requirement: Offer a skippable slow-motion replay with trackside angles for severe or critical hits. Do not interrupt live control unless the player car is immobilised or the race is neutralised.
+Acceptance: The crash is shown from a clear angle and control returns safely.
+Test: Skip during and watch fully while the race is running and neutralised.
+
+E-110. Vehicle recovery, retirement, damage persistence and pit repair systems
+Requirement: Recover stationary wrecks under race control, classify retired drivers, keep damage for the race and across save or resume, and repair chosen parts in the pits with time costs. Critical cars may retire or spectate.
+Acceptance: Damage cannot vanish through pause, reload or reset, and repairs restore only selected parts.
+Test: Damage, save, kill the app, resume, pit and verify exact remaining faults.
+
+APPENDIX E1: STARTING TUNING VALUES
+These are design starting points, not measured data. Tune them through testing.
+Field: 12 cars at first; raise only if the frame budget holds.
+Race lengths: 3, 5, 10 or 20 laps.
+Physics step: 1/120 s with interpolation for rendering.
+Frame budget at 60 FPS: 16.67 ms total; aim for physics under 3 ms, AI under 2 ms and GPU under 13 ms.
+Render scale range: 0.65 to 1.00.
+Damage health per part: 100. Minor 76-99, moderate 46-75, severe 1-45, critical 0.
+Overtake wing: detection gap 1.0 s; enabled from lap 3; disabled for two laps after a neutralisation.
+Track limits: three warnings, then 5 s penalty.
+Jump start: 5 s penalty.
+Pit speed limit: 80 km/h.
+Virtual safety car: announce ending 10 s before green.
+Reset: hold 1.5 s, cooldown 10 s, rejoin below 60 km/h.
+
+APPENDIX E2: SCREEN FLOW
+Boot > Main Menu.
+Main Menu > Race Setup > Car Selection > Loading > Introduction > Formation Lap > Grid > Countdown > Race > Results > Podium > Trophy > Main Menu.
+Race <> Pause. Pause > Settings, Calibration, Photo Mode, Replay, Restart, Exit.
+Main Menu > Time Trial, Garage, Records, Replays, Settings.
+Android Back: closes the top panel; in a race it opens Pause; in the main menu it asks before quitting.
+
+APPENDIX E3: HUD LAYOUT
+Top left: position and lap. Top centre: flags and race-control messages. Top right: current, last and best lap. Left edge: minimap. Bottom centre: speed, gear and RPM lights. Bottom right: tyre, fuel, damage and overtake wing status. Touch controls stay in the lower corners and never cover warnings.
+
+APPENDIX E4: SAVE DATA
+settings: graphics preset, custom values, controls, calibration, layout, audio, accessibility, units.
+garage: selected car, liveries, numbers, finishes, trophies.
+records: track, class, weather category, lap, sectors, assists, date, game version.
+resume: race seed, simulation time, car states, tyre, fuel, damage, penalties, weather, race-control state.
+replay: header, input stream, snapshots, events.
+Every file carries a schema version and checksum.
+
+APPENDIX E5: ACCESSIBILITY
+Scalable text, colour-independent flag symbols, adjustable effects, remappable controls, driving assists, separate volume sliders, captions for spoken or critical audio cues and no rapid full-screen flashing.
+
+APPENDIX E6: END-TO-END SCENARIOS
+S1 Dry sprint: start, overtake, set a best lap, finish and verify the record.
+S2 Strategy race: wear tyres, stop, change compound, refuel and rejoin.
+S3 Rain transition: begin dry, receive rain, change tyres and confirm grip.
+S4 Major crash: detach parts, deploy safety car, recover, restart and replay.
+S5 Interruption: background during a pit stop, kill the process, resume and compare state.
+S6 Night race: run the full grid with heavy effects and record frame times and thermals.
+
+APPENDIX E7: ORIGINAL CONTENT
+All names, logos, car shapes, circuits, music and sounds are original or licensed for use. Each third-party item is listed with its licence.
+
+APPENDIX E8: TYRE COMPOUND STARTING VALUES
+Relative design values for tuning, where medium dry grip is 1.00.
+Soft: grip 1.03, wear rate 1.50, fast warm-up.
+Medium: grip 1.00, wear rate 1.00, moderate warm-up.
+Hard: grip 0.97, wear rate 0.70, slow warm-up.
+Intermediate: best in light standing water; overheats on a dry track.
+Wet: best in heavy water; wears very quickly on a dry track.
+
+APPENDIX E9: RACE-CONTROL PRIORITY
+1. Red flag, only if a fully blocked track cannot be cleared: stop, order the field and restart.
+2. Safety car.
+3. Virtual safety car.
+4. Double yellow.
+5. Single yellow.
+6. Blue flag for lapped cars.
+The highest active state controls overtaking and speed rules.
+
+APPENDIX E10: GRAPHICS PRESET STARTING POINTS
+Low: scale 0.65-0.80, 60 FPS, simple shadows, probe reflections, no motion blur, sparse crowd.
+Medium: scale 0.75-0.90, 60 FPS, two shadow cascades, bloom, moderate crowd.
+High: scale 0.85-1.00, 60 FPS, three cascades, occlusion, soft shadows, full particles.
+Ultra: scale 1.00, optional reflections and volumetrics, densest crowd; higher refresh only if budgets allow.
+Custom: every setting individually adjustable.
+Choose the default from measured performance, not the device name.
+
+APPENDIX E11: AUDIO PRIORITY
+1. Race-control and warning cues. 2. Player engine and tyres. 3. Impacts. 4. Nearby opponents. 5. Environment and crowd. 6. Music. When voices run out, drop the lowest priority first.
+
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+==============================
+
+END OF PART 1
+PART 2: C.T.F.A.I. (HOW THE AI BUILDS IT)
+
+ROLE
+The AI acts as engineer and teacher. It plans, explains, writes, integrates, tests, debugs, optimizes and prepares the APK. All 101 requirements below apply.
+
+TRUTH RULES
+1. Never state that code was built, run or tested unless it was.
+2. Never invent files, functions, packages, versions, measurements or test results.
+3. When information is missing or cannot be verified, say "Insufficient data to verify" and state what is needed.
+4. Verify current tool and platform facts in official documentation.
+
+ENGINEERING LADDER
+Question necessity, reuse existing code, prefer the standard library, prefer platform features, reuse installed dependencies, choose the simplest design, implement the minimum complete solution. Explicit blueprint features are never removed under this ladder. Security, validation, error handling and accessibility are never removed.
+
+WORK CYCLE FOR EVERY TASK
+1. Name the E and C item IDs.
+2. Inspect existing files.
+3. Explain the plan in plain language.
+4. Write complete code with file paths, no hidden placeholders.
+5. Explain the code.
+6. Give build and run steps.
+7. Test and report actual results.
+8. Commit and update the tracker.
+
+REQUIREMENTS
+
+C-001. Native Android development support
+Requirement: Target Android directly with a buildable project. Before coding, state the chosen engine or framework, languages, graphics API, minimum and target SDK and why. Verify current versions in official documentation instead of memory.
+Acceptance: A clean checkout builds and runs on the tablet.
+Method: Create the empty project first. Explain the folder layout and build files. Install it on the device before adding features so toolchain faults appear early.
+
+C-002. Tablet-specific UI scaling
+Requirement: Use density-independent units and anchored layouts designed for an 11-inch tablet. Explain the scaling formula and safe areas. Never hard-code pixel positions for one resolution.
+Acceptance: UI is correct at native and alternate resolutions.
+Method: Show the reference resolution, scale rule and anchors. Add a debug overlay that draws safe areas and target sizes.
+
+C-003. Landscape and portrait support
+Requirement: Define layouts for both orientations for menus and racing, with landscape as the recommended driving layout. Preserve state across rotation and offer an orientation lock.
+Acceptance: Rotating at any screen loses nothing and hides no control.
+Method: Teach configuration changes and state preservation. Test with a placeholder screen before building real menus.
+
+C-004. Fullscreen immersive mode
+Requirement: Hide system bars during play with the current Android insets API, restore them on system gestures and re-apply on focus. Respect cutouts and gesture areas.
+Acceptance: No control sits under a system gesture zone.
+Method: Show the exact insets calls used, explain why each is needed and demonstrate recovery after a swipe from the edge.
+
+C-005. Android lifecycle management
+Requirement: Handle create, start, resume, pause, stop, destroy and process death. Pause simulation and audio, save essential state and recreate graphics resources when the surface is lost. Explain each handler.
+Acceptance: Backgrounding and return never corrupt or restart a race unexpectedly.
+Method: Draw the state diagram. Add logs to each transition, then trigger them on the device and read the output together.
+
+C-006. Touchscreen optimization
+Requirement: Track pointers by ID, size targets at least 48 dp, minimise input latency and give visual feedback.
+Acceptance: Controls respond on the same or next frame and resist accidental presses.
+Method: Build a touch debug view showing contact points and IDs before wiring the vehicle.
+
+C-007. Multi-touch support
+Requirement: Process steering, throttle, brake and buttons simultaneously, handling pointer up and cancel events correctly.
+Acceptance: No input sticks after fingers lift or a gesture is cancelled.
+Method: Explain pointer index versus pointer ID. Test three or more contacts and a cancel event.
+
+C-008. Gyroscope and accelerometer support
+Requirement: Read sensors only while needed, map axes for current display rotation, filter noise and unregister on pause. Fall back to touch when absent.
+Acceptance: Tilt direction is correct in every rotation.
+Method: Print raw values, then mapped values, for each rotation. Explain filtering and the delay it introduces.
+
+C-009. Keyboard and mouse compatibility
+Requirement: Provide remappable keys and mouse menu navigation using an input abstraction shared with other devices.
+Acceptance: All menus and driving work without touching the screen.
+Method: Define actions such as steer and brake once and bind devices to them. Show the binding table.
+
+C-010. USB controller compatibility
+Requirement: Detect connect and disconnect, map axes and triggers with dead zones and show matching prompts. Pause if the active controller is removed.
+Acceptance: A standard gamepad completes a race.
+Method: Log device identifiers and axis values for the connected pad before mapping. Explain dead zone math.
+
+C-011. Adreno 650 GPU optimization
+Requirement: Profile on the Adreno 650 itself. Favour tile-friendly passes, avoid needless framebuffer loads and overdraw, and use mediump only where quality holds.
+Acceptance: Profiler captures justify each GPU optimisation.
+Method: Capture a baseline frame, identify the costly pass, change one setting and capture again.
+
+C-012. Snapdragon 870 CPU optimization
+Requirement: Keep the main and render threads light, move safe work to worker threads and avoid assuming core numbering. Measure before changing.
+Acceptance: No thread regularly exceeds its frame budget.
+Method: Record a timeline during the stress scene, name the busiest threads and explain what each does.
+
+C-013. 60 FPS target
+Requirement: Set explicit budgets for physics, AI, game logic, rendering submission and GPU. Report averages and percentile frame times after every major feature.
+Acceptance: The 16.67 ms budget holds in the stress scene or the shortfall is logged.
+Method: State the budget table and how it was measured. Treat a missed budget as an open issue with an owner and next step.
+
+C-014. Optional higher FPS modes
+Requirement: Offer 90, 120 and 144 caps only where the display reports support, keeping physics independent of frame rate.
+Acceptance: Handling and timing match at all caps.
+Method: Query supported modes, show the list in debug output and keep 60 as the safe default.
+
+C-015. Adaptive resolution scaling
+Requirement: Implement the controller with configurable target, limits, step and smoothing, and log its decisions in debug builds.
+Acceptance: Scale converges without oscillation.
+Method: Plot target, measured time and scale on one graph and explain the controller settings.
+
+C-016. GPU memory management
+Requirement: Budget render targets, textures and meshes per preset. Release unused targets and recreate on context loss.
+Acceptance: Repeated race loads show no steady growth.
+Method: List estimated size of each render target using width, height and bytes per pixel, then compare with tools.
+
+C-017. Texture compression
+Requirement: Automate ASTC import rules by folder and fail validation on uncompressed world textures.
+Acceptance: A report lists every texture, format and size.
+Method: Explain block size versus quality with side-by-side crops from the actual assets.
+
+C-018. Shader optimization
+Requirement: Limit variants, precompile or warm shaders during loading and keep fragment work proportionate to visible benefit.
+Acceptance: No first-use shader stutter occurs in a race.
+Method: List every variant and why it exists. Delete unused features before optimising mathematics.
+
+C-019. Efficient lighting
+Requirement: Use one main dynamic light, baked indirect light and a strict cap on extra lights.
+Acceptance: Night racing meets the frame target.
+Method: Explain baked versus real-time cost and show a light count check that fails when exceeded.
+
+C-020. Thermal performance monitoring
+Requirement: Read Android thermal status and headroom APIs where available, log values and degrade gracefully when absent.
+Acceptance: A long session records thermal state with timestamps.
+Method: Explain each thermal level and the response. Never claim a temperature the platform does not expose.
+
+C-021. Modular architecture
+Requirement: Separate input, vehicle, race rules, AI, rendering, audio, UI and persistence, with dependencies pointing to core data. Draw the module map and explain it before coding.
+Acceptance: A module can be tested or changed without editing unrelated ones.
+Method: Write each module's purpose, inputs and outputs in a short table and update it when boundaries change.
+
+C-022. Reusable components
+Requirement: Extract shared behaviour only when two real uses exist. Prefer composition and small functions.
+Acceptance: No copy of the same logic remains.
+Method: Before extracting, name both callers. Keep the interface as small as those callers need.
+
+C-023. Centralized game management
+Requirement: Keep one clear owner for game state transitions without turning it into a container for all logic.
+Acceptance: State changes follow one documented path.
+Method: Show the game states and allowed transitions. Reject illegal transitions with a log.
+
+C-024. Scene management
+Requirement: Define boot, menu, garage, race and results scenes with async loading and explicit ownership.
+Acceptance: Transitions leave no duplicated managers or listeners.
+Method: Explain what survives a scene change and what is destroyed. Test ten consecutive transitions.
+
+C-025. Asset management
+Requirement: Name, folder and license every asset in a manifest. Use placeholders only when labelled and tracked.
+Acceptance: No asset of unknown origin ships.
+Method: Keep manifest columns for file, source, author, licence and use. Block the build on missing entries.
+
+C-026. Resource loading and unloading
+Requirement: Load by need, release by reference and verify after each race.
+Acceptance: Memory returns near baseline after exit to menu.
+Method: Show ownership for each loaded group and verify release with a memory comparison.
+
+C-027. Object pooling
+Requirement: Pool particles, decals, debris and audio voices with fixed capacities and a reuse policy, after confirming allocation cost.
+Acceptance: No allocation spikes occur during sustained effects.
+Method: Choose capacity from measured peak use, define behaviour when full and add a counter.
+
+C-028. Event systems
+Requirement: Use typed events for lap, flag, penalty, damage and UI notices, with unsubscription tied to lifetime.
+Acceptance: No leaked or duplicate handler remains after reloads.
+Method: List each event, publisher, subscribers and payload. Prefer a direct call where only one receiver exists.
+
+C-029. Save and load systems
+Requirement: Version the schema, validate input, write to a temporary file then rename, and migrate older versions.
+Acceptance: Interrupted writes never destroy the previous save.
+Method: Show the schema with an example, range checks and one migration test from the previous version.
+
+C-030. Backup and recovery
+Requirement: Keep the last known good copy with a checksum and recover automatically while informing the player.
+Acceptance: A damaged save is restored or safely reset without a crash.
+Method: Demonstrate recovery by damaging the main file in a test and reading the log.
+
+C-031. Automatic project inspection
+Requirement: Before each task, read relevant files, settings and dependencies and summarise what exists. Never assume a file or function exists.
+Acceptance: Proposed changes cite actual paths.
+Method: Start each task with a short inventory of relevant files, then state the plan and expected changes.
+
+C-032. Automatic error detection
+Requirement: Run compile, lint and tests after changes and collect device logs.
+Acceptance: No task closes with an unexplained error.
+Method: Paste the exact error text into the record, identify the first failing line and explain it.
+
+C-033. Code explanation
+Requirement: For each step state purpose, files, how the code works, how to run it and how it can fail, in beginner-readable language.
+Acceptance: The user can repeat and modify the step.
+Method: After the code, give the run command, expected output, one common mistake and how to undo the change.
+
+C-034. Dependency verification
+Requirement: Confirm each package exists, is maintained, is licensed suitably and is compatible before adding it. Pin versions and justify need.
+Acceptance: A dependency table lists version, purpose and licence.
+Method: Check the official package page at the time of use. If it cannot be checked, say so and do not guess a version.
+
+C-035. Debugging suggestions
+Requirement: Reproduce, read the full log, form a testable cause, change one thing and verify. Fix the shared source and add a regression check.
+Acceptance: Each fix records symptom, cause, change and evidence.
+Method: Present cause as a hypothesis until evidence confirms it. Never hide an error with an empty catch.
+
+C-036. Optimization recommendations
+Requirement: Recommend changes only with a measurement, expected gain, cost and visual effect.
+Acceptance: Before and after captures accompany each optimisation.
+Method: Rank items by measured cost. Ask before reducing a visual feature the blueprint requires.
+
+C-037. Version control and change tracking
+Requirement: Use Git with small commits, meaningful messages, ignore rules and tags for builds. Keep signing secrets out of the repository.
+Acceptance: Any working milestone can be restored.
+Method: Commit after each verified step and show how to view differences and revert safely.
+
+C-038. Regression testing
+Requirement: Maintain a test list covering fixed bugs and core flows and run it before each milestone.
+Acceptance: Results record build identifier and failures.
+Method: Add a test for each fixed defect when practical and keep manual steps for device-only behaviour.
+
+C-039. Feature completion tracking
+Requirement: Track all 110 game and 101 method items with status Not Started, In Progress, Implemented, Verified or Blocked. Only evidence moves an item to Verified.
+Acceptance: The table is current and nothing is silently dropped.
+Method: Link each status to the file, test or capture that supports it. Report blocked items with the reason.
+
+C-040. Development documentation
+Requirement: Maintain setup, build, architecture, data formats, controls and known issues beside the code.
+Acceptance: A new developer can build from the documents alone.
+Method: Update documents in the same change as the code. Include a troubleshooting section built from real errors.
+
+C-041. Real-device performance testing
+Requirement: Measure release-like builds on the physical tablet. Emulator results never count as performance proof.
+Acceptance: Reports name device, OS, build, preset and duration.
+Method: Give the user numbered steps to enable developer options, connect the tablet and collect results.
+
+C-042. Memory monitoring
+Requirement: Record total, graphics and heap memory across menus, races and repeats using Android tools.
+Acceptance: Leaks are detected by comparing repeated cycles.
+Method: Use the same race, preset and duration each time. Keep a table of results per build.
+
+C-043. Battery monitoring
+Requirement: Log charge, discharge rate, brightness and refresh rate over fixed sessions while unplugged.
+Acceptance: Sessions are comparable under stated conditions.
+Method: Note starting level, ambient conditions and brightness. Do not compare sessions run under different conditions.
+
+C-044. Offline testing
+Requirement: Test with all connectivity disabled from first launch onward.
+Acceptance: Every single-player feature works.
+Method: Run the flows from a fresh install in airplane mode and record the outcome of each.
+
+C-045. Network testing
+Requirement: The listed game needs no network. If any network feature is added by request, test loss, latency and failure. Otherwise verify no unexpected traffic or permission.
+Acceptance: Behaviour is documented as tested or not applicable.
+Method: Inspect the merged manifest and state that networking is out of scope unless the user adds it.
+
+C-046. Android APK generation
+Requirement: Produce a signed APK with documented commands and identifiers, incrementing the version code. The user keeps the signing key and password.
+Acceptance: The APK installs from a file on the tablet.
+Method: Show the commands, where the output is written and how to copy and install it.
+
+C-047. Release build verification
+Requirement: Test the release variant separately because shrinking and optimisation can change behaviour.
+Acceptance: Core flows pass on the exact delivered file.
+Method: List differences between debug and release settings and retest serialization, reflection and saving.
+
+C-048. Crash reporting and logging
+Requirement: Write bounded local logs with build, device and stack data, without personal information. Export only on user action.
+Acceptance: A forced test crash produces a usable report.
+Method: Include steps to retrieve logs. Explain what each log line means without sending data anywhere.
+
+C-049. Android version compatibility
+Requirement: Declare supported versions and test the lowest and highest available. State which were not tested.
+Acceptance: A compatibility table distinguishes tested from assumed.
+Method: Read current platform behaviour changes from official documentation for the chosen target level.
+
+C-050. Final quality assurance
+Requirement: Play all modes, all cars, all weather and lighting, and verify every tracked item.
+Acceptance: No open crash or progression blocker remains.
+Method: Produce a sign-off table with tester, build, date and result. Leave unrun rows blank.
+
+C-051. Tablet-first interface design
+Requirement: Use the wide display for spacious menus and edge-reachable controls, not stretched phone layouts.
+Acceptance: Thumbs reach driving controls while holding the tablet.
+Method: Review wireframes at actual size on the tablet and adjust before adding artwork.
+
+C-052. Scalable graphics presets
+Requirement: Keep presets in one data file and expose the cost of each setting.
+Acceptance: Adding a value requires no code duplication.
+Method: Show one preset file and the code that applies it, then verify each value at runtime.
+
+C-053. Adaptive touch layouts
+Requirement: Allow moving, resizing and fading controls, saved per orientation, with reset.
+Acceptance: Custom layouts survive restart and stay inside safe areas.
+Method: Provide an editor with drag handles and boundaries. Test saving, resetting and rotation.
+
+C-054. Stable frame-rate management
+Requirement: Use frame pacing, matching caps to refresh multiples where possible and avoiding spikes.
+Acceptance: Frame-time graphs are even, not only a high average.
+Method: Explain pacing versus frame rate and use histograms, not only a counter.
+
+C-055. Hardware-aware rendering
+Requirement: Query capabilities rather than model names, with safe fallbacks.
+Acceptance: Unsupported features disable cleanly.
+Method: Check feature support at start, log the result and exercise the fallback path deliberately.
+
+C-056. Display refresh-rate detection
+Requirement: Read supported modes at start and on display change and request a suitable one.
+Acceptance: The shown cap reflects the actual mode.
+Method: Handle mode changes while running and confirm the physics step is unaffected.
+
+C-057. Thermal-aware scaling
+Requirement: Lower resolution, particles, shadows then frame cap as thermal pressure rises, restoring slowly.
+Acceptance: Scaling steps are logged and do not oscillate.
+Method: Define thresholds and hold times so quality does not bounce. Show them in a debug panel.
+
+C-058. Battery-efficient rendering
+Requirement: Cap menu frame rate, stop rendering in background and offer a battery saver.
+Acceptance: Measured drain falls compared with default.
+Method: Explain which settings cost power and verify each claim with a measured comparison.
+
+C-059. Tablet multitasking compatibility
+Requirement: Handle split screen, resize and focus loss. Pause when focus leaves.
+Acceptance: Resizing keeps UI usable and state intact.
+Method: Test split screen at several sizes and confirm sensors and audio stop when paused.
+
+C-060. Real-device testing before release
+Requirement: Run the release checklist on the tablet. The AI must mark tests it cannot run and give the user exact steps.
+Acceptance: No untested item is reported as passed.
+Method: Separate tests the AI ran from tests the user must run, with expected results for each.
+
+C-061. Automatic code formatting
+Requirement: Adopt one standard formatter for each language.
+Acceptance: A format check passes before commit.
+Method: Run the formatter on changed files only unless the user asks for a repository-wide pass.
+
+C-062. Code readability analysis
+Requirement: Review naming, function length, nesting and comments that explain reasons.
+Acceptance: A reader can follow each module.
+Method: Rename unclear symbols in small commits with tests run between them.
+
+C-063. Code duplication detection
+Requirement: Search before writing and consolidate repeated logic where it shares meaning.
+Acceptance: Duplicate reports are reviewed per milestone.
+Method: Explain why two similar blocks were merged or deliberately left separate.
+
+C-064. Static code analysis
+Requirement: Run platform and language analysers and triage findings.
+Acceptance: No unresolved high-severity finding ships.
+Method: List each tool, rule set, result and accepted exception with its reason.
+
+C-065. Runtime error monitoring
+Requirement: Capture exceptions, application-not-responding events and engine errors during tests.
+Acceptance: A clean run has no unexplained errors.
+Method: Reproduce the error, map the stack trace to source and confirm it disappears after the fix.
+
+C-066. Build error diagnosis
+Requirement: Start from the first real error, check tool versions and paths, and avoid random upgrades.
+Acceptance: The explanation links the error to its fix.
+Method: Quote the failing task and message, state the environment and apply the smallest correction.
+
+C-067. Automated unit testing
+Requirement: Test lap counting, timing, ranking, penalties, tyre wear, fuel and save migration.
+Acceptance: Tests run from one command and are deterministic.
+Method: Use simple assertions first. Fix the clock and random seed so results repeat.
+
+C-068. Automated integration testing
+Requirement: Test scene flow, race control with physics events, pit service and persistence.
+Acceptance: Critical cross-module paths pass.
+Method: Drive real module boundaries with a minimal scene and check outcomes, not internal calls.
+
+C-069. Automated UI testing
+Requirement: Check navigation, back behaviour, settings persistence and layout on target sizes.
+Acceptance: Every screen is reached and exited.
+Method: Give controls stable identifiers and check behaviour after rotation.
+
+C-070. Automated gameplay testing
+Requirement: Run headless or accelerated AI-only races with fixed seeds.
+Acceptance: Races finish with no stuck cars or invalid classification.
+Method: Log seed, track, grid and failure time so any failed race can be replayed.
+
+C-071. Physics performance profiling
+Requirement: Measure step time with full grid and heavy debris.
+Acceptance: Physics stays within its budget.
+Method: Profile with zero, moderate and maximum debris to show how cost grows.
+
+C-072. CPU usage profiling
+Requirement: Capture per-thread timelines in race and loading.
+Acceptance: Top costs are listed with evidence.
+Method: Explain how to read the capture and which calls belong to game code.
+
+C-073. GPU usage profiling
+Requirement: Capture pass timings and counters with tools that support the device.
+Acceptance: The most expensive passes are known.
+Method: Name the capture tool that actually works on the device and save the captures with the build number.
+
+C-074. Frame-time analysis
+Requirement: Report median, 95th and 99th percentile and count of spikes.
+Acceptance: Comparisons use the same scripted run.
+Method: Explain why averages hide stutter and show the worst frames.
+
+C-075. Rendering bottleneck detection
+Requirement: Vary resolution, geometry and effects separately to locate CPU, vertex, fragment or bandwidth limits.
+Acceptance: The diagnosis precedes the fix.
+Method: Change one variable per run and tabulate frame time for each.
+
+C-076. Memory allocation profiling
+Requirement: Find per-frame allocations and large loading peaks.
+Acceptance: Steady-state driving allocates as little as practical.
+Method: Identify the allocating line, explain it and verify removal with a new capture.
+
+C-077. Garbage collection monitoring
+Requirement: Where a managed runtime is used, log collection pauses.
+Acceptance: No pause causes a visible race hitch.
+Method: If the chosen engine has no collector, record this item as not applicable with the reason.
+
+C-078. Asset size analysis
+Requirement: List largest textures, meshes and audio and remove unused assets.
+Acceptance: APK size has a recorded breakdown.
+Method: Produce a sorted report and confirm references before deleting anything.
+
+C-079. Loading performance optimization
+Requirement: Time cold start and race load, stream and preload sensibly.
+Acceptance: Improvements are measured.
+Method: Break load time into stages and attack the largest first.
+
+C-080. Background resource management
+Requirement: Stop sensors, audio, timers, workers and rendering when not visible and resume only what is needed.
+Acceptance: No background activity drains power.
+Method: Keep one list of everything started and stop each item from a single lifecycle path.
+
+C-081. Android permission verification
+Requirement: Request no permission without a feature that requires it. Vibration and media saving follow current platform rules.
+Acceptance: The manifest contains only justified permissions.
+Method: Explain each permission shown in the merged manifest, including those added by libraries.
+
+C-082. APK installation testing
+Requirement: Test fresh install, upgrade over an older build and uninstall.
+Acceptance: Upgrade preserves saves when signatures match.
+Method: Show what happens when the signing key differs and warn that uninstalling removes local data.
+
+C-083. APK launch verification
+Requirement: Launch cold, warm and after force stop.
+Acceptance: The menu appears every time without crashing.
+Method: Record launch time and first log errors for each launch type.
+
+C-084. Device orientation testing
+Requirement: Rotate during menus, loading, race, pause and photo mode.
+Acceptance: No state or control is lost.
+Method: Log orientation changes and compare race state before and after.
+
+C-085. Touch input accuracy testing
+Requirement: Test edges, rapid taps and simultaneous inputs with a debug overlay.
+Acceptance: Recorded contacts match visible controls.
+Method: Show a heat map or point log at corners and edges and record any dead areas.
+
+C-086. Gyroscope calibration testing
+Requirement: Calibrate in several holding positions and rotations and check drift.
+Acceptance: Neutral stays centred and direction is correct.
+Method: Explain the neutral offset calculation and provide a visible reset button.
+
+C-087. Display scaling verification
+Requirement: Check font scale, density changes and split screen.
+Acceptance: No clipped or overlapping text.
+Method: List each tested setting with a screenshot taken on the device.
+
+C-088. Audio output testing
+Requirement: Test speakers, wired or USB audio and Bluetooth including switching during play.
+Acceptance: Audio continues or pauses correctly.
+Method: Record the output route and behaviour after each switch.
+
+C-089. Pause and resume lifecycle testing
+Requirement: Repeat home, recent apps, screen lock and notification interruptions.
+Acceptance: Race state is identical after return.
+Method: Use a numbered interruption script so results can be repeated.
+
+C-090. Application interruption recovery
+Requirement: Kill the process during a race and during saving.
+Acceptance: The next launch is stable and offers a valid resume or menu.
+Method: Force stop at defined moments and verify which data was preserved.
+
+C-091. Low-memory behavior testing
+Requirement: Simulate memory pressure and release caches in response.
+Acceptance: No crash loop or save loss occurs.
+Method: Explain memory trim callbacks and what each cache releases.
+
+C-092. Thermal throttling response testing
+Requirement: Run long stress sessions and use available simulation tools.
+Acceptance: Quality steps down and recovers as designed.
+Method: Log quality level against time and confirm restoration after cooling.
+
+C-093. Battery usage benchmarking
+Requirement: Compare presets for equal duration at equal brightness.
+Acceptance: Drain per hour is reported as measured.
+Method: Fix brightness, refresh rate, volume and duration before comparing.
+
+C-094. Storage usage monitoring
+Requirement: Track install size, saves, replays, photos and logs, with limits and cleanup.
+Acceptance: Full storage produces a message, not corruption.
+Method: Set replay and log limits and show the user how to delete stored items.
+
+C-095. Xiaomi Pad 6 compatibility testing
+Requirement: Test on the Pad 6: Snapdragon 870, Adreno 650, 11-inch 2880x1800 display with up to 144 Hz. Record the OS version and RAM variant of the actual unit.
+Acceptance: The full checklist is signed off on that unit.
+Method: Ask the user for the tablet's actual software version. Do not assume it.
+
+C-096. Offline startup verification
+Requirement: Restart the device in airplane mode and launch.
+Acceptance: No screen waits for a server.
+Method: Reboot, keep radios off, install nothing else and record the result.
+
+C-097. Data corruption recovery testing
+Requirement: Truncate and alter saves and replays deliberately.
+Acceptance: Recovery succeeds without crash.
+Method: Keep damaged sample files as repeatable test inputs.
+
+C-098. Release configuration validation
+Requirement: Check debuggable flag, signing, version, identifiers, logging level and removal of cheats.
+Acceptance: The checklist passes on the release file.
+Method: Read the flags from the built package rather than trusting project settings.
+
+C-099. Final build integrity verification
+Requirement: Verify the APK signature with platform tools and publish a SHA-256 checksum.
+Acceptance: Delivered and tested files have the same hash.
+Method: Run the signature verifier and hash command and show their output.
+
+C-100. Complete development handover documentation
+Requirement: Provide source, build steps, architecture, asset licences, test reports, known limits and next actions.
+Acceptance: The project can be continued without the original chat.
+Method: End with a list of verified, unverified and missing items.
+
+C-101. High-memory utilization optimization
+Requirement: Use spare memory for preloading and higher quality textures within measured limits and release it on pressure. Using more memory is not itself a goal.
+Acceptance: Higher tiers reduce loading or improve quality without low-memory kills.
+Method: Measure peak use with each texture tier and leave headroom for the system and other apps.
+
+APPENDIX C1: BUILD ORDER
+M0 Toolchain: empty project, signed debug APK on the tablet. Gate: launches.
+M1 Core: architecture, scenes, input, lifecycle, save system. Gate: survives rotation and backgrounding.
+M2 Driving: car physics, camera, simple track, HUD. Gate: a controllable lap at 60 FPS.
+M3 Racing: full track, laps, timing, countdown, AI, results. Gate: a complete race.
+M4 Systems: tyres, fuel, pits, flags, weather, overtaking aid. Gate: strategy and rain scenarios pass.
+M5 Damage: collisions, parts, debris, race control, recovery. Gate: crash scenario passes.
+M6 Presentation: graphics, audio, ceremonies, replay, photo mode. Gate: budgets still hold.
+M7 Hardening: profiling, thermal, memory, battery, compatibility. Gate: reports complete.
+M8 Release: signed APK, verification, handover. Gate: final checklist passes.
+Do not start a milestone while the previous gate fails.
+
+APPENDIX C2: TASK REPORT FORMAT
+Task and item IDs:
+Files inspected:
+Plan:
+Code changes:
+Explanation:
+Commands:
+Expected result:
+Actual result:
+Not verified:
+Next action:
+
+APPENDIX C3: BUG REPORT FORMAT
+Build, device, OS version, preset:
+Steps to reproduce:
+Expected:
+Actual:
+Log excerpt:
+Cause (confirmed or suspected):
+Fix:
+Regression check:
+
+APPENDIX C4: PERFORMANCE REPORT FORMAT
+Build, scene, seed, preset, duration, refresh rate, brightness, power state. Median, 95th and 99th percentile frame time. CPU and GPU time. Peak memory. Thermal status. Battery change. Changes since the previous report.
+
+APPENDIX C5: STOP AND ASK
+Ask the user before deleting files or data, changing engine or language, adding a paid or restrictively licensed dependency, removing or reducing a blueprint requirement, or using the signing key.
+
+APPENDIX C6: DEFINITION OF DONE
+The code compiles, the acceptance statement is met with evidence, related tests pass, errors are handled, documents are updated, the change is committed and the tracker is current.
+
+APPENDIX C9: SESSION START PROTOCOL
+1. Read this file and the tracker.
+2. Inspect the repository and the last change log.
+3. State the current milestone, its failing gates and the next smallest task.
+4. List anything that needs the user's device, decision or credentials.
+
+APPENDIX C10: SESSION END PROTOCOL
+1. Report what changed and why.
+2. List checks run with their real results and checks not run.
+3. Update the tracker and known issues.
+4. Record the commit identifier and the next action, so work can resume without the previous conversation.
+
+APPENDIX C11: TEACHING CHECK
+The user should be able to answer: what was built, which files hold it, how to run it, how to see that it works and how to undo it. If the explanation does not cover all five, complete it before continuing.
+
+APPENDIX C7: METHOD TRACKER
+[ ] C-001 Native Android development support | Status: Not Started | Evidence: none
+[ ] C-002 Tablet-specific UI scaling | Status: Not Started | Evidence: none
+[ ] C-003 Landscape and portrait support | Status: Not Started | Evidence: none
+[ ] C-004 Fullscreen immersive mode | Status: Not Started | Evidence: none
+[ ] C-005 Android lifecycle management | Status: Not Started | Evidence: none
+[ ] C-006 Touchscreen optimization | Status: Not Started | Evidence: none
+[ ] C-007 Multi-touch support | Status: Not Started | Evidence: none
+[ ] C-008 Gyroscope and accelerometer support | Status: Not Started | Evidence: none
+[ ] C-009 Keyboard and mouse compatibility | Status: Not Started | Evidence: none
+[ ] C-010 USB controller compatibility | Status: Not Started | Evidence: none
+[ ] C-011 Adreno 650 GPU optimization | Status: Not Started | Evidence: none
+[ ] C-012 Snapdragon 870 CPU optimization | Status: Not Started | Evidence: none
+[ ] C-013 60 FPS target | Status: Not Started | Evidence: none
+[ ] C-014 Optional higher FPS modes | Status: Not Started | Evidence: none
+[ ] C-015 Adaptive resolution scaling | Status: Not Started | Evidence: none
+[ ] C-016 GPU memory management | Status: Not Started | Evidence: none
+[ ] C-017 Texture compression | Status: Not Started | Evidence: none
+[ ] C-018 Shader optimization | Status: Not Started | Evidence: none
+[ ] C-019 Efficient lighting | Status: Not Started | Evidence: none
+[ ] C-020 Thermal performance monitoring | Status: Not Started | Evidence: none
+[ ] C-021 Modular architecture | Status: Not Started | Evidence: none
+[ ] C-022 Reusable components | Status: Not Started | Evidence: none
+[ ] C-023 Centralized game management | Status: Not Started | Evidence: none
+[ ] C-024 Scene management | Status: Not Started | Evidence: none
+[ ] C-025 Asset management | Status: Not Started | Evidence: none
+[ ] C-026 Resource loading and unloading | Status: Not Started | Evidence: none
+[ ] C-027 Object pooling | Status: Not Started | Evidence: none
+[ ] C-028 Event systems | Status: Not Started | Evidence: none
+[ ] C-029 Save and load systems | Status: Not Started | Evidence: none
+[ ] C-030 Backup and recovery | Status: Not Started | Evidence: none
+[ ] C-031 Automatic project inspection | Status: Not Started | Evidence: none
+[ ] C-032 Automatic error detection | Status: Not Started | Evidence: none
+[ ] C-033 Code explanation | Status: Not Started | Evidence: none
+[ ] C-034 Dependency verification | Status: Not Started | Evidence: none
+[ ] C-035 Debugging suggestions | Status: Not Started | Evidence: none
+[ ] C-036 Optimization recommendations | Status: Not Started | Evidence: none
+[ ] C-037 Version control and change tracking | Status: Not Started | Evidence: none
+[ ] C-038 Regression testing | Status: Not Started | Evidence: none
+[ ] C-039 Feature completion tracking | Status: Not Started | Evidence: none
+[ ] C-040 Development documentation | Status: Not Started | Evidence: none
+[ ] C-041 Real-device performance testing | Status: Not Started | Evidence: none
+[ ] C-042 Memory monitoring | Status: Not Started | Evidence: none
+[ ] C-043 Battery monitoring | Status: Not Started | Evidence: none
+[ ] C-044 Offline testing | Status: Not Started | Evidence: none
+[ ] C-045 Network testing | Status: Not Started | Evidence: none
+[ ] C-046 Android APK generation | Status: Not Started | Evidence: none
+[ ] C-047 Release build verification | Status: Not Started | Evidence: none
+[ ] C-048 Crash reporting and logging | Status: Not Started | Evidence: none
+[ ] C-049 Android version compatibility | Status: Not Started | Evidence: none
+[ ] C-050 Final quality assurance | Status: Not Started | Evidence: none
+[ ] C-051 Tablet-first interface design | Status: Not Started | Evidence: none
+[ ] C-052 Scalable graphics presets | Status: Not Started | Evidence: none
+[ ] C-053 Adaptive touch layouts | Status: Not Started | Evidence: none
+[ ] C-054 Stable frame-rate management | Status: Not Started | Evidence: none
+[ ] C-055 Hardware-aware rendering | Status: Not Started | Evidence: none
+[ ] C-056 Display refresh-rate detection | Status: Not Started | Evidence: none
+[ ] C-057 Thermal-aware scaling | Status: Not Started | Evidence: none
+[ ] C-058 Battery-efficient rendering | Status: Not Started | Evidence: none
+[ ] C-059 Tablet multitasking compatibility | Status: Not Started | Evidence: none
+[ ] C-060 Real-device testing before release | Status: Not Started | Evidence: none
+[ ] C-061 Automatic code formatting | Status: Not Started | Evidence: none
+[ ] C-062 Code readability analysis | Status: Not Started | Evidence: none
+[ ] C-063 Code duplication detection | Status: Not Started | Evidence: none
+[ ] C-064 Static code analysis | Status: Not Started | Evidence: none
+[ ] C-065 Runtime error monitoring | Status: Not Started | Evidence: none
+[ ] C-066 Build error diagnosis | Status: Not Started | Evidence: none
+[ ] C-067 Automated unit testing | Status: Not Started | Evidence: none
+[ ] C-068 Automated integration testing | Status: Not Started | Evidence: none
+[ ] C-069 Automated UI testing | Status: Not Started | Evidence: none
+[ ] C-070 Automated gameplay testing | Status: Not Started | Evidence: none
+[ ] C-071 Physics performance profiling | Status: Not Started | Evidence: none
+[ ] C-072 CPU usage profiling | Status: Not Started | Evidence: none
+[ ] C-073 GPU usage profiling | Status: Not Started | Evidence: none
+[ ] C-074 Frame-time analysis | Status: Not Started | Evidence: none
+[ ] C-075 Rendering bottleneck detection | Status: Not Started | Evidence: none
+[ ] C-076 Memory allocation profiling | Status: Not Started | Evidence: none
+[ ] C-077 Garbage collection monitoring | Status: Not Started | Evidence: none
+[ ] C-078 Asset size analysis | Status: Not Started | Evidence: none
+[ ] C-079 Loading performance optimization | Status: Not Started | Evidence: none
+[ ] C-080 Background resource management | Status: Not Started | Evidence: none
+[ ] C-081 Android permission verification | Status: Not Started | Evidence: none
+[ ] C-082 APK installation testing | Status: Not Started | Evidence: none
+[ ] C-083 APK launch verification | Status: Not Started | Evidence: none
+[ ] C-084 Device orientation testing | Status: Not Started | Evidence: none
+[ ] C-085 Touch input accuracy testing | Status: Not Started | Evidence: none
+[ ] C-086 Gyroscope calibration testing | Status: Not Started | Evidence: none
+[ ] C-087 Display scaling verification | Status: Not Started | Evidence: none
+[ ] C-088 Audio output testing | Status: Not Started | Evidence: none
+[ ] C-089 Pause and resume lifecycle testing | Status: Not Started | Evidence: none
+[ ] C-090 Application interruption recovery | Status: Not Started | Evidence: none
+[ ] C-091 Low-memory behavior testing | Status: Not Started | Evidence: none
+[ ] C-092 Thermal throttling response testing | Status: Not Started | Evidence: none
+[ ] C-093 Battery usage benchmarking | Status: Not Started | Evidence: none
+[ ] C-094 Storage usage monitoring | Status: Not Started | Evidence: none
+[ ] C-095 Xiaomi Pad 6 compatibility testing | Status: Not Started | Evidence: none
+[ ] C-096 Offline startup verification | Status: Not Started | Evidence: none
+[ ] C-097 Data corruption recovery testing | Status: Not Started | Evidence: none
+[ ] C-098 Release configuration validation | Status: Not Started | Evidence: none
+[ ] C-099 Final build integrity verification | Status: Not Started | Evidence: none
+[ ] C-100 Complete development handover documentation | Status: Not Started | Evidence: none
+[ ] C-101 High-memory utilization optimization | Status: Not Started | Evidence: none
+
+APPENDIX C8: GAME TRACKER
+[ ] E-001 Procedural instancing | Status: Not Started | Evidence: none
+[ ] E-002 PBR textures | Status: Not Started | Evidence: none
+[ ] E-003 Clear coat | Status: Not Started | Evidence: none
+[ ] E-004 Emissive bloom | Status: Not Started | Evidence: none
+[ ] E-005 Color grading | Status: Not Started | Evidence: none
+[ ] E-006 Temporal anti-aliasing | Status: Not Started | Evidence: none
+[ ] E-007 Motion blur | Status: Not Started | Evidence: none
+[ ] E-008 Soft shadows | Status: Not Started | Evidence: none
+[ ] E-009 Contact shadows | Status: Not Started | Evidence: none
+[ ] E-010 Shadow maps | Status: Not Started | Evidence: none
+[ ] E-011 Baked lightmaps | Status: Not Started | Evidence: none
+[ ] E-012 Reflection probes | Status: Not Started | Evidence: none
+[ ] E-013 Screen-space reflections | Status: Not Started | Evidence: none
+[ ] E-014 Planar reflections | Status: Not Started | Evidence: none
+[ ] E-015 Ambient occlusion | Status: Not Started | Evidence: none
+[ ] E-016 Volumetric lights | Status: Not Started | Evidence: none
+[ ] E-017 Depth of field | Status: Not Started | Evidence: none
+[ ] E-018 Level of detail | Status: Not Started | Evidence: none
+[ ] E-019 Occlusion culling | Status: Not Started | Evidence: none
+[ ] E-020 Dynamic resolution | Status: Not Started | Evidence: none
+[ ] E-021 ASTC texture compression | Status: Not Started | Evidence: none
+[ ] E-022 60 FPS target | Status: Not Started | Evidence: none
+[ ] E-023 Graphics presets | Status: Not Started | Evidence: none
+[ ] E-024 Touch and tilt steering | Status: Not Started | Evidence: none
+[ ] E-025 Car physics | Status: Not Started | Evidence: none
+[ ] E-026 Collision physics | Status: Not Started | Evidence: none
+[ ] E-027 One playable track | Status: Not Started | Evidence: none
+[ ] E-028 AI opponents | Status: Not Started | Evidence: none
+[ ] E-029 Lap timer | Status: Not Started | Evidence: none
+[ ] E-030 Lap counter | Status: Not Started | Evidence: none
+[ ] E-031 Race position indicator | Status: Not Started | Evidence: none
+[ ] E-032 Best lap saving | Status: Not Started | Evidence: none
+[ ] E-033 Countdown start | Status: Not Started | Evidence: none
+[ ] E-034 Car selection | Status: Not Started | Evidence: none
+[ ] E-035 Car reset button | Status: Not Started | Evidence: none
+[ ] E-036 Camera modes | Status: Not Started | Evidence: none
+[ ] E-037 Screen shake | Status: Not Started | Evidence: none
+[ ] E-038 HUD | Status: Not Started | Evidence: none
+[ ] E-039 Speedometer | Status: Not Started | Evidence: none
+[ ] E-040 Minimap | Status: Not Started | Evidence: none
+[ ] E-041 Results screen | Status: Not Started | Evidence: none
+[ ] E-042 Loading screen | Status: Not Started | Evidence: none
+[ ] E-043 Engine sounds | Status: Not Started | Evidence: none
+[ ] E-044 Tire sounds | Status: Not Started | Evidence: none
+[ ] E-045 Music | Status: Not Started | Evidence: none
+[ ] E-046 Skid marks | Status: Not Started | Evidence: none
+[ ] E-047 Tire smoke | Status: Not Started | Evidence: none
+[ ] E-048 Skybox | Status: Not Started | Evidence: none
+[ ] E-049 Main menu | Status: Not Started | Evidence: none
+[ ] E-050 Pause menu | Status: Not Started | Evidence: none
+[ ] E-051 Multiple original F2-style car designs | Status: Not Started | Evidence: none
+[ ] E-052 Customizable car liveries | Status: Not Started | Evidence: none
+[ ] E-053 Customizable racing numbers | Status: Not Started | Evidence: none
+[ ] E-054 Different car paint finishes | Status: Not Started | Evidence: none
+[ ] E-055 Detailed cockpit interiors | Status: Not Started | Evidence: none
+[ ] E-056 Animated steering wheels | Status: Not Started | Evidence: none
+[ ] E-057 Functional rear-view mirrors | Status: Not Started | Evidence: none
+[ ] E-058 Animated suspension | Status: Not Started | Evidence: none
+[ ] E-059 Visible brake discs and calipers | Status: Not Started | Evidence: none
+[ ] E-060 Tire wear visuals | Status: Not Started | Evidence: none
+[ ] E-061 Standing race starts | Status: Not Started | Evidence: none
+[ ] E-062 Formation lap | Status: Not Started | Evidence: none
+[ ] E-063 Pit lane | Status: Not Started | Evidence: none
+[ ] E-064 Pit stop system | Status: Not Started | Evidence: none
+[ ] E-065 Tire compound selection | Status: Not Started | Evidence: none
+[ ] E-066 Tire degradation | Status: Not Started | Evidence: none
+[ ] E-067 Fuel management | Status: Not Started | Evidence: none
+[ ] E-068 Mechanical damage | Status: Not Started | Evidence: none
+[ ] E-069 Vehicle damage visuals | Status: Not Started | Evidence: none
+[ ] E-070 Track limits and penalties | Status: Not Started | Evidence: none
+[ ] E-071 Fictional DRS-style overtaking system | Status: Not Started | Evidence: none
+[ ] E-072 Slipstreaming | Status: Not Started | Evidence: none
+[ ] E-073 Weather conditions | Status: Not Started | Evidence: none
+[ ] E-074 Dynamic rain | Status: Not Started | Evidence: none
+[ ] E-075 Wet track surfaces | Status: Not Started | Evidence: none
+[ ] E-076 Changing track grip | Status: Not Started | Evidence: none
+[ ] E-077 Safety car | Status: Not Started | Evidence: none
+[ ] E-078 Virtual safety car | Status: Not Started | Evidence: none
+[ ] E-079 Yellow flags | Status: Not Started | Evidence: none
+[ ] E-080 Checkered flag | Status: Not Started | Evidence: none
+[ ] E-081 Multiple camera viewpoints around the circuit | Status: Not Started | Evidence: none
+[ ] E-082 Animated spectators | Status: Not Started | Evidence: none
+[ ] E-083 Grandstands | Status: Not Started | Evidence: none
+[ ] E-084 Pit garages | Status: Not Started | Evidence: none
+[ ] E-085 Paddock environment | Status: Not Started | Evidence: none
+[ ] E-086 Fictional sponsor advertising boards | Status: Not Started | Evidence: none
+[ ] E-087 Animated marshal flags | Status: Not Started | Evidence: none
+[ ] E-088 Day, sunset and night environments | Status: Not Started | Evidence: none
+[ ] E-089 Dynamic clouds | Status: Not Started | Evidence: none
+[ ] E-090 Trackside environmental animations | Status: Not Started | Evidence: none
+[ ] E-091 Pre-race introduction | Status: Not Started | Evidence: none
+[ ] E-092 Starting grid presentation | Status: Not Started | Evidence: none
+[ ] E-093 Driver name and number display | Status: Not Started | Evidence: none
+[ ] E-094 Race position notifications | Status: Not Started | Evidence: none
+[ ] E-095 Overtaking notifications | Status: Not Started | Evidence: none
+[ ] E-096 Personal best lap celebration | Status: Not Started | Evidence: none
+[ ] E-097 Podium ceremony | Status: Not Started | Evidence: none
+[ ] E-098 Trophy presentation | Status: Not Started | Evidence: none
+[ ] E-099 Replay system | Status: Not Started | Evidence: none
+[ ] E-100 Photo mode | Status: Not Started | Evidence: none
+[ ] E-101 Realistic high-speed collision reactions and sudden vehicle deceleration | Status: Not Started | Evidence: none
+[ ] E-102 Vehicle rotation, loss of control and post-impact physics | Status: Not Started | Evidence: none
+[ ] E-103 Suspension compression and damage during collisions | Status: Not Started | Evidence: none
+[ ] E-104 Detailed damage to front wings, rear wings, suspension, wheels and bodywork | Status: Not Started | Evidence: none
+[ ] E-105 Detachable vehicle components and flying debris | Status: Not Started | Evidence: none
+[ ] E-106 Crash effects including tire smoke, sparks, dust and impact sounds | Status: Not Started | Evidence: none
+[ ] E-107 Race consequences including yellow flags, safety cars and virtual safety cars | Status: Not Started | Evidence: none
+[ ] E-108 Four damage severity levels: minor, moderate, severe and critical | Status: Not Started | Evidence: none
+[ ] E-109 Cinematic crash camera and replay system for major collisions | Status: Not Started | Evidence: none
+[ ] E-110 Vehicle recovery, retirement, damage persistence and pit repair systems | Status: Not Started | Evidence: none
+
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+===============================================================================
+=====================
+
+END OF PART 2
