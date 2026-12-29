@@ -1,4 +1,4 @@
-FLINT WORK ORDERS - flint_tasks.txt
+CODEX(Also called flint by me)WORK ORDERS - flint_tasks.txt
 For the Flint agent in OpenCode. Read section 0 first, then only the group you are working on.
 
 === SECTION 0: HOW TO USE THIS FILE ===
